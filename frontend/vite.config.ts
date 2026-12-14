@@ -6,6 +6,12 @@ import { defineConfig } from 'vite'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const appVersion = readFileSync(path.join(rootDir, 'VERSION'), 'utf8').trim()
+const automationDoc = existsSync(path.join(rootDir, 'AUTOMATION.md'))
+  ? readFileSync(path.join(rootDir, 'AUTOMATION.md'), 'utf8')
+  : ''
+const scenariosDoc = existsSync(path.join(rootDir, 'SCENARIOS.md'))
+  ? readFileSync(path.join(rootDir, 'SCENARIOS.md'), 'utf8')
+  : ''
 
 function loadRootEnv() {
   const envPath = path.join(rootDir, '.env')
@@ -36,6 +42,8 @@ export default defineConfig({
   plugins: [react()],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
+    __AUTOMATION_DOC__: JSON.stringify(automationDoc),
+    __SCENARIOS_DOC__: JSON.stringify(scenariosDoc),
   },
   build: {
     target: 'es2017',

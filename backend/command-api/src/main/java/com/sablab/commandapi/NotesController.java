@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,8 @@ public class NotesController {
   }
 
   public record UpdateStatusRequest(String status) {}
+
+  public record UpdateNoteRequest(String title, String rawText) {}
 
   @GetMapping
   public List<NotesService.IdeaNote> list(
@@ -53,6 +56,15 @@ public class NotesController {
       @RequestBody NotesService.CreateNoteInput body, HttpServletRequest request) {
     NotesService.IdeaNote created = notes.create(body, resolveActor(request));
     return ResponseEntity.status(HttpStatus.CREATED).body(created);
+  }
+
+  @PatchMapping("/{id}")
+  public NotesService.IdeaNote update(
+      @PathVariable long id, @RequestBody UpdateNoteRequest body) {
+    if (body == null) {
+      throw new IllegalArgumentException("Request body required");
+    }
+    return notes.update(id, body.title(), body.rawText());
   }
 
   @PostMapping("/{id}/status")

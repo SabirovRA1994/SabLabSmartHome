@@ -15,3 +15,5 @@ agent-transcripts
 .cursor
 *.md
 !VERSION
+!AUTOMATION.md
+!SCENARIOS.md

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -157,6 +158,18 @@ class CompanionApiIntegrationTest {
     JsonNode createdJson = mapper.readTree(added.getResponse().getContentAsString());
     long milkId = createdJson.get("created").get(0).get("id").asLong();
 
+    // Edit milk title and quantity
+    mvc.perform(
+            patch("/api/v1/shopping/items/" + milkId)
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"title": "Молоко 3.2%", "quantity": "1 л"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title", is("Молоко 3.2%")))
+        .andExpect(jsonPath("$.quantity", is("1 л")));
+
     // Mark milk bought
     mvc.perform(
             post("/api/v1/shopping/items/" + milkId + "/toggle")
@@ -271,6 +284,22 @@ class CompanionApiIntegrationTest {
         .andExpect(content().string(containsString("tags: [smarthome, door]")))
         .andExpect(content().string(containsString("Поставить геркон на входную дверь")));
 
+    // Edit note title and text
+    mvc.perform(
+            patch("/api/v1/notes/" + noteId)
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "title": "Геркон двери",
+                      "rawText": "Поставить геркон и проверить задержку #door #security"
+                    }
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title", is("Геркон двери")))
+        .andExpect(jsonPath("$.tags", containsString("security")));
+
     mvc.perform(delete("/api/v1/notes/" + noteId).header("X-Companion-Token", BOT_TOKEN))
         .andExpect(status().isNoContent());
   }
@@ -297,6 +326,18 @@ class CompanionApiIntegrationTest {
             .andReturn();
 
     long taskId = mapper.readTree(res.getResponse().getContentAsString()).get("id").asLong();
+
+    // Edit task title and dueDate via PATCH
+    mvc.perform(
+            patch("/api/v1/tasks/" + taskId)
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"title": "Купить чехол для планшета", "dueDate": "2026-12-21", "updateDueDate": true}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title", is("Купить чехол для планшета")))
+        .andExpect(jsonPath("$.dueDate", is("2026-12-21")));
 
     // Update dueDate to move task into calendar, then clear it
     mvc.perform(

@@ -202,18 +202,18 @@ defineRule("Light_Hall_Main_Long", {
   }
 });
 
-// 2 клика: если стоит охрана/уход -> снять охрану (home); если дома -> выкл весь свет без охраны
+// 2 клика: если стоит охрана/уход -> снять охрану (home); если дома/ночь -> выкл весь свет без охраны
 defineRule("Light_Hall_Main_Double", {
   whenChanged: "wb-mcm8_82/Input 5 Double Press Counter",
   then: function () {
     if (!isReady()) return;
     var mode = String(dev["HomeState/mode"] || "home");
     var sec = String(dev["Security/state"] || "disarmed");
-    if (mode !== "home" || sec !== "disarmed") {
+    if (mode === "away" || mode === "leaving" || sec !== "disarmed") {
       log.info("Hall Input 5 Double: HomeState -> home (снятие охраны)");
       dev["HomeState/mode"] = "home";
     } else {
-      log.info("Hall Input 5 Double: дома -> выкл весь свет без охраны");
+      log.info("Hall Input 5 Double: дома/ночь -> выкл весь свет без охраны");
       turnOffAllExcept();
     }
   }

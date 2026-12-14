@@ -19,7 +19,10 @@ import {
   toggleShoppingItem,
   toggleTask,
   triggerTrashTestAlert,
+  updateNote,
   updateNoteStatus,
+  updateShoppingItem,
+  updateTask,
   updateTaskDueDate,
   type ActiveShoppingResponse,
   type FamilyUser,
@@ -41,6 +44,7 @@ import {
   IconCart,
   IconCheck,
   IconClose,
+  IconEdit,
   IconHistory,
   IconNote,
   IconPlus,
@@ -266,6 +270,9 @@ export function ShoppingBlock({
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [togglingId, setTogglingId] = useState<number | null>(null)
+  const [editingItemId, setEditingItemId] = useState<number | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const [editingQty, setEditingQty] = useState('')
   const [closeModalOpen, setCloseModalOpen] = useState(false)
   const [nextListTitle, setNextListTitle] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -518,6 +525,139 @@ export function ShoppingBlock({
     }
   }
 
+  function startEditItem(item: { id: number; title: string; quantity: string }) {
+    if (editingItemId === item.id) {
+      setEditingItemId(null)
+      return
+    }
+    setEditingItemId(item.id)
+    setEditingTitle(item.title)
+    setEditingQty(item.quantity || '')
+  }
+
+  async function handleSaveItem(event: FormEvent, id: number) {
+    event.preventDefault()
+    const cleanTitle = editingTitle.trim()
+    const cleanQty = editingQty.trim()
+    if (!cleanTitle) {
+      return
+    }
+    if (isGuest && overview && shopping) {
+      const nextItems = shopping.items.map((item) =>
+        item.id === id ? { ...item, title: cleanTitle, quantity: cleanQty } : item,
+      )
+      onOverviewChanged({
+        ...overview,
+        [category]: recalculateShoppingResponse(shopping, nextItems),
+      })
+      setEditingItemId(null)
+      return
+    }
+    setTogglingId(id)
+    onError('')
+    try {
+      await updateShoppingItem(id, cleanTitle, cleanQty)
+      setEditingItemId(null)
+      await refreshOverview()
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось обновить позицию')
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  function renderShoppingRow(item: ShoppingOverview[ShoppingCategory]['items'][number], isBoughtRow: boolean) {
+    const isEditing = editingItemId === item.id
+    return (
+      <li
+        key={item.id}
+        className={isBoughtRow ? 'shopping-item is-bought task-row-wrap' : 'shopping-item task-row-wrap'}
+      >
+        <div className="task-row-main">
+          <button
+            type="button"
+            className="shopping-check"
+            disabled={togglingId === item.id}
+            onClick={() => void handleToggle(item.id, item.bought)}
+          >
+            <span className={isBoughtRow ? 'shopping-box is-checked' : 'shopping-box'} aria-hidden="true">
+              {isBoughtRow ? <IconCheck /> : null}
+            </span>
+            <span className="shopping-item-copy">
+              <span className="shopping-item-title">{item.title}</span>
+              {item.quantity ? <span className="shopping-qty">{item.quantity}</span> : null}
+              {!isBoughtRow && item.addedBy ? <span className="shopping-meta">{item.addedBy}</span> : null}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={isEditing ? 'task-action-btn is-active' : 'task-action-btn'}
+            aria-label={`Править ${item.title}`}
+            title="Редактировать"
+            disabled={togglingId === item.id}
+            onClick={() => startEditItem(item)}
+          >
+            <IconEdit />
+          </button>
+          <button
+            type="button"
+            className="shopping-del"
+            aria-label={`Удалить ${item.title}`}
+            disabled={togglingId === item.id}
+            onClick={() => void handleDelete(item.id)}
+          >
+            <IconClose />
+          </button>
+        </div>
+        {isEditing ? (
+          <form
+            className="inline-edit-form"
+            onSubmit={(event) => void handleSaveItem(event, item.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setEditingItemId(null)
+            }}
+          >
+            <input
+              type="text"
+              className="inline-edit-input"
+              value={editingTitle}
+              disabled={togglingId === item.id}
+              placeholder="Название покупки"
+              autoFocus
+              onChange={(event) => setEditingTitle(event.target.value)}
+            />
+            <input
+              type="text"
+              className="inline-edit-qty"
+              value={editingQty}
+              disabled={togglingId === item.id}
+              placeholder="Кол-во"
+              onChange={(event) => setEditingQty(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="companion-pill is-accent"
+              disabled={togglingId === item.id || !editingTitle.trim()}
+            >
+              Сохранить
+            </button>
+            <button
+              type="button"
+              className="companion-pill"
+              onClick={() => setEditingItemId(null)}
+            >
+              Отмена
+            </button>
+          </form>
+        ) : null}
+      </li>
+    )
+  }
+
   return (
     <section className="block">
       <div className="section-head">
@@ -575,59 +715,8 @@ export function ShoppingBlock({
 
         {items.length > 0 ? (
           <ul className="shopping-list">
-            {unbought.map((item) => (
-              <li key={item.id} className="shopping-item">
-                <button
-                  type="button"
-                  className="shopping-check"
-                  disabled={togglingId === item.id}
-                  onClick={() => void handleToggle(item.id, item.bought)}
-                >
-                  <span className="shopping-box" aria-hidden="true" />
-                  <span className="shopping-item-copy">
-                    <span className="shopping-item-title">{item.title}</span>
-                    {item.quantity ? <span className="shopping-qty">{item.quantity}</span> : null}
-                    {item.addedBy ? <span className="shopping-meta">{item.addedBy}</span> : null}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="shopping-del"
-                  aria-label={`Удалить ${item.title}`}
-                  disabled={togglingId === item.id}
-                  onClick={() => void handleDelete(item.id)}
-                >
-                  <IconClose />
-                </button>
-              </li>
-            ))}
-            {bought.map((item) => (
-              <li key={item.id} className="shopping-item is-bought">
-                <button
-                  type="button"
-                  className="shopping-check"
-                  disabled={togglingId === item.id}
-                  onClick={() => void handleToggle(item.id, item.bought)}
-                >
-                  <span className="shopping-box is-checked" aria-hidden="true">
-                    <IconCheck />
-                  </span>
-                  <span className="shopping-item-copy">
-                    <span className="shopping-item-title">{item.title}</span>
-                    {item.quantity ? <span className="shopping-qty">{item.quantity}</span> : null}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="shopping-del"
-                  aria-label={`Удалить ${item.title}`}
-                  disabled={togglingId === item.id}
-                  onClick={() => void handleDelete(item.id)}
-                >
-                  <IconClose />
-                </button>
-              </li>
-            ))}
+            {unbought.map((item) => renderShoppingRow(item, false))}
+            {bought.map((item) => renderShoppingRow(item, true))}
           </ul>
         ) : null}
       </article>
@@ -841,7 +930,7 @@ export function ShoppingPage({
         <ActorPicker users={users} selectedUserId={selectedUserId} onSelect={onSelectUser} />
       </header>
 
-      <div className="segmented" role="tablist" aria-label="Категории покупок">
+      <div className="segmented shopping-segmented" role="tablist" aria-label="Категории покупок">
         {SHOPPING_TABS.map((tab) => {
           const count = overview?.[tab.id]?.list.remainingCount ?? 0
           return (
@@ -853,7 +942,8 @@ export function ShoppingPage({
               className={category === tab.id ? 'is-active' : undefined}
               onClick={() => setCategory(tab.id)}
             >
-              {tab.label}
+              <span className="tab-label-full">{tab.label}</span>
+              <span className="tab-label-short">{tab.shortLabel}</span>
               {count > 0 ? ` (${count})` : ''}
             </button>
           )
@@ -1057,6 +1147,8 @@ export function TasksPage({
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [editingDateId, setEditingDateId] = useState<number | null>(null)
   const [editingDateValue, setEditingDateValue] = useState('')
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
+  const [editingTaskTitle, setEditingTaskTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [togglingId, setTogglingId] = useState<number | null>(null)
 
@@ -1320,6 +1412,7 @@ export function TasksPage({
   }
 
   function startEditDate(task: HouseholdTask) {
+    setEditingTaskId(null)
     if (editingDateId === task.id) {
       setEditingDateId(null)
       return
@@ -1328,9 +1421,48 @@ export function TasksPage({
     setEditingDateValue(task.dueDate || selectedDate || todayIso)
   }
 
+  function startEditTaskTitle(task: HouseholdTask) {
+    setEditingDateId(null)
+    if (editingTaskId === task.id) {
+      setEditingTaskId(null)
+      return
+    }
+    setEditingTaskId(task.id)
+    setEditingTaskTitle(task.title)
+  }
+
+  async function handleSaveTaskTitle(event: FormEvent, id: number) {
+    event.preventDefault()
+    const cleanTitle = editingTaskTitle.trim()
+    if (!cleanTitle) {
+      return
+    }
+    if (isGuest) {
+      onTasksChanged(tasks.map((t) => (t.id === id ? { ...t, title: cleanTitle } : t)))
+      setEditingTaskId(null)
+      return
+    }
+    setTogglingId(id)
+    onError('')
+    try {
+      await updateTask(id, cleanTitle)
+      setEditingTaskId(null)
+      await refresh()
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось обновить дело')
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
   function renderTaskRow(task: HouseholdTask, showDateBadge: boolean) {
     const badge = showDateBadge && task.dueDate ? formatCalendarBadge(task.dueDate, todayIso, task.done) : null
-    const isEditing = editingDateId === task.id
+    const isEditingDate = editingDateId === task.id
+    const isEditingTitle = editingTaskId === task.id
     return (
       <li key={task.id} className={task.done ? 'shopping-item is-bought task-row-wrap' : 'shopping-item task-row-wrap'}>
         <div className="task-row-main">
@@ -1353,7 +1485,17 @@ export function TasksPage({
           </button>
           <button
             type="button"
-            className={isEditing ? 'task-action-btn is-active' : 'task-action-btn'}
+            className={isEditingTitle ? 'task-action-btn is-active' : 'task-action-btn'}
+            aria-label="Редактировать текст дела"
+            title="Редактировать"
+            disabled={togglingId === task.id}
+            onClick={() => startEditTaskTitle(task)}
+          >
+            <IconEdit />
+          </button>
+          <button
+            type="button"
+            className={isEditingDate ? 'task-action-btn is-active' : 'task-action-btn'}
             aria-label={task.dueDate ? 'Изменить дату' : 'Назначить дату (в календарь)'}
             title={task.dueDate ? 'Изменить или убрать дату' : 'Указать дату (перенести в календарь)'}
             disabled={togglingId === task.id}
@@ -1371,7 +1513,40 @@ export function TasksPage({
             <IconClose />
           </button>
         </div>
-        {isEditing ? (
+        {isEditingTitle ? (
+          <form
+            className="inline-edit-form"
+            onSubmit={(event) => void handleSaveTaskTitle(event, task.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setEditingTaskId(null)
+            }}
+          >
+            <input
+              type="text"
+              className="inline-edit-input"
+              value={editingTaskTitle}
+              disabled={togglingId === task.id}
+              placeholder="Текст дела"
+              autoFocus
+              onChange={(event) => setEditingTaskTitle(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="companion-pill is-accent"
+              disabled={togglingId === task.id || !editingTaskTitle.trim()}
+            >
+              Сохранить
+            </button>
+            <button
+              type="button"
+              className="companion-pill"
+              onClick={() => setEditingTaskId(null)}
+            >
+              Отмена
+            </button>
+          </form>
+        ) : null}
+        {isEditingDate ? (
           <div className="task-date-editor">
             <input
               type="date"
@@ -1868,6 +2043,10 @@ export function NotesPage({
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [copiedId, setCopiedId] = useState<number | null>(null)
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null)
+  const [editingNoteTitle, setEditingNoteTitle] = useState('')
+  const [editingNoteText, setEditingNoteText] = useState('')
+  const [savingNoteId, setSavingNoteId] = useState<number | null>(null)
   const actorName = users.find((u) => u.id === selectedUserId)?.displayName ?? 'Гость'
 
   function filterGuestNotes(list: IdeaNote[], status: 'all' | 'inbox' | 'archived', query: string) {
@@ -2003,6 +2182,61 @@ export function NotesPage({
     }
   }
 
+  function startEditNote(note: IdeaNote) {
+    if (editingNoteId === note.id) {
+      setEditingNoteId(null)
+      return
+    }
+    setEditingNoteId(note.id)
+    setEditingNoteTitle(note.title)
+    setEditingNoteText(note.rawText)
+  }
+
+  async function handleSaveNote(event: FormEvent, note: IdeaNote) {
+    event.preventDefault()
+    const cleanText = editingNoteText.trim()
+    const cleanTitle = editingNoteTitle.trim()
+    if (!cleanText) {
+      return
+    }
+    if (isGuest) {
+      const tagMatches: string[] = []
+      const tagRe = /#([a-zA-Zа-яА-ЯёЁ0-9_-]+)/g
+      let match = tagRe.exec(cleanText)
+      while (match !== null) {
+        tagMatches.push(match[1])
+        match = tagRe.exec(cleanText)
+      }
+      const nextTitle = cleanTitle || cleanText.split(/\r?\n/)[0].slice(0, 69)
+      const tags = tagMatches.join(', ')
+      const updated: IdeaNote = {
+        ...note,
+        title: nextTitle,
+        rawText: cleanText,
+        tags,
+        markdownBody: `---\ntags: [${tags}]\nsource: ${note.sourceType}\n---\n\n# ${nextTitle}\n\n${cleanText}`,
+      }
+      setDemoNotes((current) => current.map((n) => (n.id === note.id ? updated : n)))
+      setEditingNoteId(null)
+      return
+    }
+    setSavingNoteId(note.id)
+    onError('')
+    try {
+      const updated = await updateNote(note.id, cleanTitle, cleanText)
+      setNotes((current) => current.map((n) => (n.id === note.id ? updated : n)))
+      setEditingNoteId(null)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось обновить заметку')
+    } finally {
+      setSavingNoteId(null)
+    }
+  }
+
   async function copyMarkdown(note: IdeaNote) {
     try {
       await navigator.clipboard.writeText(note.markdownBody || note.rawText)
@@ -2092,50 +2326,102 @@ export function NotesPage({
           </p>
         ) : (
           <div className="notes-grid">
-            {visibleNotes.map((note) => (
+            {visibleNotes.map((note) => {
+              const isEditing = editingNoteId === note.id
+              return (
               <article key={note.id} className="tile note-card">
-                <div className="note-card-head">
-                  <h3>{note.title}</h3>
-                  <span className="history-badge">{note.sourceType}</span>
-                </div>
-                <p className="note-body">{note.rawText}</p>
-                {note.tags ? (
-                  <p className="note-tags">
-                    {note.tags
-                      .split(',')
-                      .map((t) => t.trim())
-                      .filter(Boolean)
-                      .map((tag) => `#${tag}`)
-                      .join(' ')}
-                  </p>
-                ) : null}
-                <details className="spoiler">
-                  <summary>Markdown</summary>
-                  <pre className="note-md-pre">{note.markdownBody}</pre>
-                </details>
-                <div className="note-card-foot">
-                  <span className="tile-meta">
-                    {formatShortDateTime(note.createdAt)}
-                    {note.author ? ` · ${note.author}` : ''}
-                  </span>
-                  <div className="note-card-actions">
-                    <button type="button" className="companion-pill" onClick={() => void copyMarkdown(note)}>
-                      {copiedId === note.id ? 'Скопировано ✓' : 'Копировать MD'}
-                    </button>
-                    <button type="button" className="companion-pill" onClick={() => void handleArchive(note)}>
-                      {note.status === 'archived' ? 'Вернуть' : 'В архив'}
-                    </button>
-                    <button
-                      type="button"
-                      className="companion-pill is-danger"
-                      onClick={() => void handleDelete(note.id)}
-                    >
-                      Удалить
-                    </button>
-                  </div>
-                </div>
+                {isEditing ? (
+                  <form
+                    className="note-edit-form"
+                    onSubmit={(event) => void handleSaveNote(event, note)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setEditingNoteId(null)
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="note-edit-title"
+                      value={editingNoteTitle}
+                      disabled={savingNoteId === note.id}
+                      placeholder="Заголовок (необязательно)"
+                      onChange={(event) => setEditingNoteTitle(event.target.value)}
+                    />
+                    <textarea
+                      rows={4}
+                      className="note-edit-body"
+                      value={editingNoteText}
+                      disabled={savingNoteId === note.id}
+                      placeholder="Текст заметки…"
+                      autoFocus
+                      onChange={(event) => setEditingNoteText(event.target.value)}
+                    />
+                    <div className="note-edit-actions">
+                      <button
+                        type="submit"
+                        className="companion-pill is-accent"
+                        disabled={savingNoteId === note.id || !editingNoteText.trim()}
+                      >
+                        Сохранить
+                      </button>
+                      <button
+                        type="button"
+                        className="companion-pill"
+                        onClick={() => setEditingNoteId(null)}
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className="note-card-head">
+                      <h3>{note.title}</h3>
+                      <span className="history-badge">{note.sourceType}</span>
+                    </div>
+                    <p className="note-body">{note.rawText}</p>
+                    {note.tags ? (
+                      <p className="note-tags">
+                        {note.tags
+                          .split(',')
+                          .map((t) => t.trim())
+                          .filter(Boolean)
+                          .map((tag) => `#${tag}`)
+                          .join(' ')}
+                      </p>
+                    ) : null}
+                    <details className="spoiler">
+                      <summary>Markdown</summary>
+                      <pre className="note-md-pre">{note.markdownBody}</pre>
+                    </details>
+                    <div className="note-card-foot">
+                      <span className="tile-meta">
+                        {formatShortDateTime(note.createdAt)}
+                        {note.author ? ` · ${note.author}` : ''}
+                      </span>
+                      <div className="note-card-actions">
+                        <button type="button" className="companion-pill" onClick={() => startEditNote(note)}>
+                          Править
+                        </button>
+                        <button type="button" className="companion-pill" onClick={() => void copyMarkdown(note)}>
+                          {copiedId === note.id ? 'Скопировано ✓' : 'Копировать MD'}
+                        </button>
+                        <button type="button" className="companion-pill" onClick={() => void handleArchive(note)}>
+                          {note.status === 'archived' ? 'Вернуть' : 'В архив'}
+                        </button>
+                        <button
+                          type="button"
+                          className="companion-pill is-danger"
+                          onClick={() => void handleDelete(note.id)}
+                        >
+                          Удалить
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </article>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
