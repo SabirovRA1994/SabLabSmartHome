@@ -1,0 +1,119 @@
+# LAN host. Secrets: copy .env.example → .env (gitignored).
+# MQTT stays on Wiren Board. PostgreSQL 16 + Companion Bot run alongside Command API.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sablab-postgres
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Moscow
+      POSTGRES_DB: ${POSTGRES_DB:-sablab}
+      POSTGRES_USER: ${POSTGRES_USER:-sablab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sablab_local_change_me}
+    ports:
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-5432}:5432"
+    volumes:
+      - sablab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sablab} -d ${POSTGRES_DB:-sablab}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Europe/Moscow
+    volumes:
+      - ${SABLAB_HA_CONFIG:-/opt/homeassistant/config}:/config
+      - /etc/localtime:/etc/localtime:ro
+
+  command-api:
+    build: ./backend/command-api
+    ports:
+      - "${SABLAB_API_PORT:-8081}:8081"
+    environment:
+      TZ: ${TZ:-Europe/Moscow}
+      MQTT_HOST: ${WIRENBOARD_HOST:-192.168.1.10}
+      MQTT_PORT: ${WIRENBOARD_MQTT_PORT:-1883}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-sablab-command-api}
+      COMMAND_API_PORT: "8081"
+      AUTH_BOOTSTRAP_LOGIN: ${AUTH_BOOTSTRAP_LOGIN:-owner}
+      AUTH_BOOTSTRAP_PASSWORD: ${AUTH_BOOTSTRAP_PASSWORD:-}
+      AUTH_BOOTSTRAP_DISPLAY_NAME: ${AUTH_BOOTSTRAP_DISPLAY_NAME:-Owner}
+      AUTH_GUEST_LOGIN: ${AUTH_GUEST_LOGIN:-guest}
+      AUTH_GUEST_PASSWORD: ${AUTH_GUEST_PASSWORD:-}
+      AUTH_GUEST_DISPLAY_NAME: ${AUTH_GUEST_DISPLAY_NAME:-Гость}
+      COMPANION_API_TOKEN: ${COMPANION_API_TOKEN:-}
+      COMPANION_BOT_URL: http://companion-bot:8090
+      FAMILY_USERS: ${FAMILY_USERS:-}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sablab}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sablab}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-sablab_local_change_me}
+      DOOR_SENSOR_TOPIC: ${DOOR_SENSOR_TOPIC:-/devices/SabLabTasks/controls/front_door_open}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  companion-bot:
+    build: ./backend/companion-bot
+    container_name: sablab-companion-bot
+    environment:
+      TZ: Europe/Moscow
+      COMMAND_API_URL: http://command-api:8081
+      COMPANION_API_TOKEN: ${COMPANION_API_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-}
+      TELEGRAM_PROXY_URL: ${TELEGRAM_PROXY_URL:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      TELEGRAM_TOPIC_SHOPPING_ID: ${TELEGRAM_TOPIC_SHOPPING_ID:-}
+      TELEGRAM_TOPIC_TRASH_ID: ${TELEGRAM_TOPIC_TRASH_ID:-}
+      TELEGRAM_TOPIC_NOTES_ID: ${TELEGRAM_TOPIC_NOTES_ID:-}
+      TELEGRAM_TOPIC_GENERAL_ID: ${TELEGRAM_TOPIC_GENERAL_ID:-}
+      TELEGRAM_TOPIC_NOTIFICATIONS_ID: ${TELEGRAM_TOPIC_NOTIFICATIONS_ID:-}
+      MQTT_HOST: ${WIRENBOARD_HOST:-192.168.1.10}
+      MQTT_PORT: ${WIRENBOARD_MQTT_PORT:-1883}
+      MQTT_CLIENT_ID: ${MQTT_BOT_CLIENT_ID:-sablab-companion-bot}
+      TRASH_ALERT_TOPIC: /devices/SabLabTasks/controls/trash_alert
+      NOTIFICATIONS_MQTT_TOPIC: ${NOTIFICATIONS_MQTT_TOPIC:-sablab/notifications/alert}
+      TRASH_FOLLOWUP_DELAY_SEC: ${TRASH_FOLLOWUP_DELAY_SEC:-90}
+      NOTES_EXPORT_DIR: /data/notes
+      # Optional OpenAI-compatible STT / LLM (docker-compose.ai.yml, PC Ollama, or cloud API)
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_TIMEOUT_SEC: ${LLM_TIMEOUT_SEC:-60}
+      STT_BASE_URL: ${STT_BASE_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+    volumes:
+      - ${SABLAB_NOTES_DIR:-./data/notes}:/data/notes
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - command-api
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "${SABLAB_UI_PORT:-8088}:80"
+    volumes:
+      - ${SABLAB_UI_CUSTOM_DIR:-./data/ui}:/usr/share/nginx/custom:ro
+    depends_on:
+      - command-api
+    restart: unless-stopped
+
+volumes:
+  sablab_pgdata:

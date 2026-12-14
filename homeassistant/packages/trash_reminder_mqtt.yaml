@@ -1,0 +1,65 @@
+# SabLab Trash Reminder -> Yandex Stations TTS (Кухня Мини + Гостиная Макс) + optional reed door bridge.
+#
+# Поставьте ваши точные entity_id Яндекс Станций из Home Assistant
+# (Настройки -> Устройства и службы -> Яндекс Станция -> объекты media_player.*):
+#   - station_kitchen:  Яндекс Станция Мини (кухня, ближе к прихожей)
+#   - station_living:   Яндекс Станция Макс (гостиная)
+#
+# Интеграция AlexxIT/YandexStation поддерживает media_content_type: text (произнести фразу).
+
+automation:
+  - id: sablab_trash_alert_yandex_tts
+    alias: SabLab Trash Alert → Yandex Stations TTS
+    mode: single
+    triggers:
+      - trigger: mqtt
+        topic: /devices/SabLabTasks/controls/trash_alert
+        payload: "1"
+    conditions:
+      - condition: time
+        after: "07:00:00"
+        before: "23:00:00"
+    actions:
+      - variables:
+          # Замените на реальные entity_id ваших колонок в Home Assistant:
+          station_kitchen: media_player.yandex_station_kitchen
+          station_living: media_player.yandex_station_living
+          phrase: "Внимание! Не забудьте выкинуть мусор."
+      - if:
+          - condition: template
+            value_template: "{{ states(station_kitchen) not in ['unknown', 'unavailable', 'none'] }}"
+        then:
+          - action: media_player.play_media
+            continue_on_error: true
+            target:
+              entity_id: "{{ station_kitchen }}"
+            data:
+              media_content_id: "{{ phrase }}"
+              media_content_type: text
+      - if:
+          - condition: template
+            value_template: "{{ states(station_living) not in ['unknown', 'unavailable', 'none'] }}"
+        then:
+          - action: media_player.play_media
+            continue_on_error: true
+            target:
+              entity_id: "{{ station_living }}"
+            data:
+              media_content_id: "{{ phrase }}"
+              media_content_type: text
+
+  # Раскомментируйте и укажите entity_id геркона, если датчик входной двери
+  # будет подключён через Home Assistant (а не напрямую в wb-rules):
+  #
+  # - id: sablab_front_door_reed_to_mqtt
+  #   alias: SabLab Front Door Reed → WB MQTT
+  #   mode: queued
+  #   triggers:
+  #     - trigger: state
+  #       entity_id: binary_sensor.front_door_contact
+  #   actions:
+  #     - action: mqtt.publish
+  #       data:
+  #         topic: /devices/SabLabTasks/controls/front_door_open/on
+  #         payload: "{{ '1' if trigger.to_state.state == 'on' else '0' }}"
+  #         retain: true

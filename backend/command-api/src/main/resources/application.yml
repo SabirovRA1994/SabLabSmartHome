@@ -1,0 +1,472 @@
+server:
+  port: ${COMMAND_API_PORT:8081}
+
+spring:
+  application:
+    name: command-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:5432/sablab}
+    username: ${SPRING_DATASOURCE_USERNAME:sablab}
+    password: ${SPRING_DATASOURCE_PASSWORD:sablab_local_change_me}
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+
+auth:
+  cookie-name: sablab_session
+  session-days: ${AUTH_SESSION_DAYS:14}
+  bootstrap-login: ${AUTH_BOOTSTRAP_LOGIN:owner}
+  bootstrap-password: ${AUTH_BOOTSTRAP_PASSWORD:}
+  bootstrap-display-name: ${AUTH_BOOTSTRAP_DISPLAY_NAME:Owner}
+  guest-login: ${AUTH_GUEST_LOGIN:guest}
+  guest-password: ${AUTH_GUEST_PASSWORD:}
+  guest-display-name: ${AUTH_GUEST_DISPLAY_NAME:Гость}
+  companion-api-token: ${COMPANION_API_TOKEN:}
+
+companion:
+  bot-url: ${COMPANION_BOT_URL:http://companion-bot:8090}
+  family-users: ${FAMILY_USERS:}
+
+cors:
+  allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+mqtt:
+  host: ${MQTT_HOST:192.168.1.10}
+  port: ${MQTT_PORT:1883}
+  client-id: ${MQTT_CLIENT_ID:sablab-command-api}
+  username: ${MQTT_USER:}
+  password: ${MQTT_PASSWORD:}
+
+command-api:
+  relays:
+    kitchen:
+      topic: /devices/wb-mr6cu_74/controls/K1/on
+      companion-allowed: true
+    kitchen-rz:
+      topic: /devices/wb-mr6cu_74/controls/K2/on
+      companion-allowed: true
+    corridor:
+      topic: /devices/wb-mr6cu_74/controls/K3/on
+      companion-allowed: true
+    bedroom-sconce:
+      topic: /devices/wb-mr6cu_74/controls/K4/on
+      companion-allowed: true
+    bedroom:
+      topic: /devices/wb-mr6cu_74/controls/K6/on
+      companion-allowed: true
+    bathroom:
+      topic: /devices/wb-mr6cu_168/controls/K2/on
+      companion-allowed: true
+    bathroom-mirror:
+      topic: /devices/wb-mr6cu_168/controls/K3/on
+      companion-allowed: true
+    kids:
+      topic: /devices/wb-mr6cu_168/controls/K5/on
+      companion-allowed: true
+    living:
+      topic: /devices/wb-mr6cu_168/controls/K6/on
+      companion-allowed: true
+    water-valve:
+      topic: /devices/wb-mwac-v2_33/controls/Output K1/on
+    bath-hood:
+      topic: /devices/wb-mwac-v2_33/controls/Output K2/on
+    leakage-mode:
+      topic: /devices/wb-mwac-v2_33/controls/Leakage Mode/on
+    leakage-reset:
+      topic: /devices/wb-mwac-v2_33/controls/Leakage Mode Reset/on
+    v-out:
+      topic: /devices/wb-gpio/controls/V_OUT/on
+    floor-bath-wall:
+      topic: zigbee2mqtt/BathroomWallHeating/set
+      state-topic: /devices/BathroomWallHeating/controls/system_mode
+      on-payload: '{"system_mode":"heat"}'
+      off-payload: '{"system_mode":"off"}'
+      state-on-payload: heat
+      state-off-payload: "off"
+    floor-bath:
+      topic: zigbee2mqtt/BathroomFloorHeating/set
+      state-topic: /devices/BathroomFloorHeating/controls/system_mode
+      on-payload: '{"system_mode":"heat"}'
+      off-payload: '{"system_mode":"off"}'
+      state-on-payload: heat
+      state-off-payload: "off"
+    floor-hall:
+      topic: zigbee2mqtt/HallFloorHeating/set
+      state-topic: /devices/HallFloorHeating/controls/system_mode
+      on-payload: '{"system_mode":"heat"}'
+      off-payload: '{"system_mode":"off"}'
+      state-on-payload: heat
+      state-off-payload: "off"
+    asp100-kids:
+      topic: /devices/Asp100Kids/controls/hvac_mode/on
+      state-topic: /devices/Asp100Kids/controls/hvac_mode
+      on-payload: heat
+      off-payload: "off"
+      state-on-payload: heat
+      state-off-payload: "off"
+      companion-allowed: true
+    asp100-bed:
+      topic: /devices/Asp100Bedroom/controls/hvac_mode/on
+      state-topic: /devices/Asp100Bedroom/controls/hvac_mode
+      on-payload: heat
+      off-payload: "off"
+      state-on-payload: heat
+      state-off-payload: "off"
+      companion-allowed: true
+    vent-auto-bed:
+      topic: /devices/Ventilation_auto/controls/bed_enabled/on
+      state-topic: /devices/Ventilation_auto/controls/bed_enabled
+      companion-allowed: true
+    vent-auto-kids:
+      topic: /devices/Ventilation_auto/controls/kids_enabled/on
+      state-topic: /devices/Ventilation_auto/controls/kids_enabled
+      companion-allowed: true
+    new-year:
+      topic: /devices/NewYear/controls/enabled/on
+      state-topic: /devices/NewYear/controls/enabled
+      companion-allowed: true
+    air-out:
+      topic: /devices/AirOut/controls/enabled/on
+      state-topic: /devices/AirOut/controls/enabled
+      companion-allowed: true
+    trv-bed-lock:
+      topic: zigbee2mqtt/BedroomThermostaticValve/set
+      state-topic: /devices/BedroomThermostaticValve/controls/child_lock
+      on-payload: '{"child_lock":"LOCK"}'
+      off-payload: '{"child_lock":"UNLOCK"}'
+      state-on-payload: LOCK
+      state-off-payload: UNLOCK
+    trv-kids-lock:
+      topic: zigbee2mqtt/ChildroomThermostaticValve/set
+      state-topic: /devices/ChildroomThermostaticValve/controls/child_lock
+      on-payload: '{"child_lock":"LOCK"}'
+      off-payload: '{"child_lock":"UNLOCK"}'
+      state-on-payload: LOCK
+      state-off-payload: UNLOCK
+    trv-kitchen-lock:
+      topic: zigbee2mqtt/KitchenThermostaticValve/set
+      state-topic: /devices/KitchenThermostaticValve/controls/child_lock
+      on-payload: '{"child_lock":"LOCK"}'
+      off-payload: '{"child_lock":"UNLOCK"}'
+      state-on-payload: LOCK
+      state-off-payload: UNLOCK
+    humidifier-power:
+      topic: /devices/XiaomiHumidifier/controls/power/on
+      state-topic: /devices/XiaomiHumidifier/controls/power
+      on-payload: "on"
+      off-payload: "off"
+      state-on-payload: "on"
+      state-off-payload: "off"
+    humidifier-dry:
+      topic: /devices/XiaomiHumidifier/controls/dry/on
+      state-topic: /devices/XiaomiHumidifier/controls/dry
+    humidifier-buzzer:
+      topic: /devices/XiaomiHumidifier/controls/buzzer/on
+      state-topic: /devices/XiaomiHumidifier/controls/buzzer
+    humidifier-lock:
+      topic: /devices/XiaomiHumidifier/controls/child_lock/on
+      state-topic: /devices/XiaomiHumidifier/controls/child_lock
+  sensors:
+    bed-temp:
+      topic: /devices/wb-msw-v4_212/controls/Temperature
+      unit: "°C"
+    bed-humidity:
+      topic: /devices/wb-msw-v4_212/controls/Humidity
+      unit: "%"
+    bed-co2:
+      topic: /devices/wb-msw-v4_212/controls/CO2
+      unit: ppm
+    bed-lux:
+      topic: /devices/wb-msw-v4_212/controls/Illuminance
+      unit: lx
+    bed-sound:
+      topic: /devices/wb-msw-v4_212/controls/Sound Level
+      unit: dB
+    bed-motion:
+      topic: /devices/wb-msw-v4_212/controls/Max Motion
+    liv-temp:
+      topic: /devices/wb-msw-v4_239/controls/Temperature
+      unit: "°C"
+    liv-humidity:
+      topic: /devices/wb-msw-v4_239/controls/Humidity
+      unit: "%"
+    liv-co2:
+      topic: /devices/wb-msw-v4_239/controls/CO2
+      unit: ppm
+    liv-lux:
+      topic: /devices/wb-msw-v4_239/controls/Illuminance
+      unit: lx
+    liv-sound:
+      topic: /devices/wb-msw-v4_239/controls/Sound Level
+      unit: dB
+    liv-motion:
+      topic: /devices/wb-msw-v4_239/controls/Max Motion
+    water-volume:
+      topic: /devices/wb-mwac-v2_33/controls/P1 Volume
+      unit: м³
+    leak-bath:
+      topic: /devices/LeakSensorBathRoom/controls/water_leak
+    leak-kitchen:
+      topic: /devices/LeakSensorKitchen/controls/water_leak
+    leak-kitchen-wired:
+      topic: /devices/wb-mwac-v2_33/controls/Input F5
+    leak-bath-wired:
+      topic: /devices/wb-mwac-v2_33/controls/Input F4
+    battery-pct:
+      topic: /devices/battery/controls/Percentage
+      unit: "%"
+    battery-voltage:
+      topic: /devices/battery/controls/Voltage
+      unit: V
+    battery-charging:
+      topic: /devices/battery/controls/Charging
+    power-on-battery:
+      topic: /devices/power_status/controls/working on battery
+    power-vin:
+      topic: /devices/power_status/controls/Vin
+      unit: V
+    gas-co:
+      topic: /devices/wb-modbus-1-0/controls/CO
+    gas-ch:
+      topic: /devices/wb-modbus-1-0/controls/CH
+    gas-threshold:
+      topic: "/devices/wb-modbus-1-0/controls/Состояние: Порог Превышен"
+    gas-fault:
+      topic: "/devices/wb-modbus-1-0/controls/Состояние: Неисправность"
+    floor-bath-wall-setpoint:
+      topic: /devices/BathroomWallHeating/controls/current_heating_setpoint
+      write-topic: zigbee2mqtt/BathroomWallHeating/set
+      write-template: '{"current_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    floor-bath-wall-run:
+      topic: /devices/BathroomWallHeating/controls/running_state
+    floor-bath-setpoint:
+      topic: /devices/BathroomFloorHeating/controls/current_heating_setpoint
+      write-topic: zigbee2mqtt/BathroomFloorHeating/set
+      write-template: '{"current_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    floor-bath-run:
+      topic: /devices/BathroomFloorHeating/controls/running_state
+    floor-hall-setpoint:
+      topic: /devices/HallFloorHeating/controls/current_heating_setpoint
+      write-topic: zigbee2mqtt/HallFloorHeating/set
+      write-template: '{"current_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    floor-hall-run:
+      topic: /devices/HallFloorHeating/controls/running_state
+    asp100-kids-temp:
+      topic: /devices/Asp100Kids/controls/current_temperature
+      unit: "°C"
+    asp100-kids-setpoint:
+      topic: /devices/Asp100Kids/controls/temperature
+      write-topic: /devices/Asp100Kids/controls/temperature/on
+      unit: "°C"
+      writable: true
+      companion-allowed: true
+    asp100-kids-speed:
+      topic: /devices/Asp100Kids/controls/fan_speed
+      write-topic: /devices/Asp100Kids/controls/fan_speed/on
+      writable: true
+      companion-allowed: true
+    asp100-kids-preset:
+      topic: /devices/Asp100Kids/controls/preset
+      write-topic: /devices/Asp100Kids/controls/preset/on
+      writable: true
+      companion-allowed: true
+    asp100-kids-melody:
+      topic: /devices/Asp100Kids/controls/melody
+      write-topic: /devices/Asp100Kids/controls/melody/on
+      writable: true
+    asp100-kids-filter:
+      topic: /devices/Asp100Kids/controls/filter
+      unit: "%"
+    asp100-kids-online:
+      topic: /devices/Asp100Kids/controls/online
+    asp100-bed-temp:
+      topic: /devices/Asp100Bedroom/controls/current_temperature
+      unit: "°C"
+    asp100-bed-setpoint:
+      topic: /devices/Asp100Bedroom/controls/temperature
+      write-topic: /devices/Asp100Bedroom/controls/temperature/on
+      unit: "°C"
+      writable: true
+      companion-allowed: true
+    asp100-bed-speed:
+      topic: /devices/Asp100Bedroom/controls/fan_speed
+      write-topic: /devices/Asp100Bedroom/controls/fan_speed/on
+      writable: true
+      companion-allowed: true
+    asp100-bed-preset:
+      topic: /devices/Asp100Bedroom/controls/preset
+      write-topic: /devices/Asp100Bedroom/controls/preset/on
+      writable: true
+      companion-allowed: true
+    asp100-bed-melody:
+      topic: /devices/Asp100Bedroom/controls/melody
+      write-topic: /devices/Asp100Bedroom/controls/melody/on
+      writable: true
+    asp100-bed-filter:
+      topic: /devices/Asp100Bedroom/controls/filter
+      unit: "%"
+    asp100-bed-online:
+      topic: /devices/Asp100Bedroom/controls/online
+    out-condition:
+      topic: /devices/YandexWeather/controls/condition
+    out-yandex-condition:
+      topic: /devices/YandexWeather/controls/yandex_condition
+    out-ha-condition:
+      topic: /devices/YandexWeather/controls/ha_condition
+    out-temp:
+      topic: /devices/YandexWeather/controls/temperature
+      unit: "°C"
+    out-feels-like:
+      topic: /devices/YandexWeather/controls/feels_like
+      unit: "°C"
+    out-wind-speed:
+      topic: /devices/YandexWeather/controls/wind_speed
+      unit: м/с
+    out-wind-gust:
+      topic: /devices/YandexWeather/controls/wind_gust
+      unit: м/с
+    out-wind-bearing:
+      topic: /devices/YandexWeather/controls/wind_bearing
+      unit: "°"
+    out-wind-direction:
+      topic: /devices/YandexWeather/controls/wind_direction
+    out-min-forecast-temp:
+      topic: /devices/YandexWeather/controls/min_forecast_temperature
+      unit: "°C"
+    out-updated-at:
+      topic: /devices/YandexWeather/controls/updated_at
+    out-sunrise:
+      topic: /devices/YandexWeather/controls/sunrise
+    out-sunset:
+      topic: /devices/YandexWeather/controls/sunset
+    out-icon-url:
+      topic: /devices/YandexWeather/controls/icon_url
+    out-forecast-json:
+      topic: /devices/YandexWeather/controls/forecast_json
+    vacuum-state:
+      topic: /devices/RoborockS5Max/controls/state
+    vacuum-battery:
+      topic: /devices/RoborockS5Max/controls/battery
+      unit: "%"
+    vacuum-command:
+      topic: /devices/RoborockS5Max/controls/command
+      write-topic: /devices/RoborockS5Max/controls/command/on
+      writable: true
+    humidifier-online:
+      topic: /devices/XiaomiHumidifier/controls/online
+    humidifier-action:
+      topic: /devices/XiaomiHumidifier/controls/action
+    humidifier-humidity:
+      topic: /devices/XiaomiHumidifier/controls/humidity
+      unit: "%"
+    humidifier-target:
+      topic: /devices/XiaomiHumidifier/controls/target_humidity
+      write-topic: /devices/XiaomiHumidifier/controls/target_humidity/on
+      unit: "%"
+      writable: true
+    humidifier-water:
+      topic: /devices/XiaomiHumidifier/controls/water_level
+      unit: "%"
+    humidifier-temp:
+      topic: /devices/XiaomiHumidifier/controls/temperature
+      unit: "°C"
+    humidifier-fan:
+      topic: /devices/XiaomiHumidifier/controls/fan_level
+      write-topic: /devices/XiaomiHumidifier/controls/fan_level/on
+      writable: true
+    humidifier-brightness:
+      topic: /devices/XiaomiHumidifier/controls/brightness
+      write-topic: /devices/XiaomiHumidifier/controls/brightness/on
+      writable: true
+    trash-needed:
+      topic: /devices/SabLabTasks/controls/trash_needed
+    trash-alert:
+      topic: /devices/SabLabTasks/controls/trash_alert
+    front-door-open:
+      topic: ${DOOR_SENSOR_TOPIC:/devices/SabLabTasks/controls/front_door_open}
+    home-mode:
+      topic: /devices/HomeState/controls/mode
+      write-topic: /devices/HomeState/controls/mode/on
+      writable: true
+    security-state:
+      topic: /devices/Security/controls/state
+    vent-auto-bed-status:
+      topic: /devices/Ventilation_auto/controls/bed_status
+    vent-auto-kids-status:
+      topic: /devices/Ventilation_auto/controls/kids_status
+    air-out-ends-at:
+      topic: /devices/AirOut/controls/ends_at
+    trv-bed-setpoint:
+      topic: /devices/BedroomThermostaticValve/controls/occupied_heating_setpoint
+      write-topic: zigbee2mqtt/BedroomThermostaticValve/set
+      write-template: '{"occupied_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    trv-bed-temp:
+      topic: /devices/BedroomThermostaticValve/controls/local_temperature
+      unit: "°C"
+    trv-bed-run:
+      topic: /devices/BedroomThermostaticValve/controls/running_state
+    trv-kids-setpoint:
+      topic: /devices/ChildroomThermostaticValve/controls/occupied_heating_setpoint
+      write-topic: zigbee2mqtt/ChildroomThermostaticValve/set
+      write-template: '{"occupied_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    trv-kids-temp:
+      topic: /devices/ChildroomThermostaticValve/controls/local_temperature
+      unit: "°C"
+    trv-kids-run:
+      topic: /devices/ChildroomThermostaticValve/controls/running_state
+    trv-kitchen-setpoint:
+      topic: /devices/KitchenThermostaticValve/controls/occupied_heating_setpoint
+      write-topic: zigbee2mqtt/KitchenThermostaticValve/set
+      write-template: '{"occupied_heating_setpoint":{value}}'
+      unit: "°C"
+      writable: true
+    trv-kitchen-temp:
+      topic: /devices/KitchenThermostaticValve/controls/local_temperature
+      unit: "°C"
+    trv-kitchen-run:
+      topic: /devices/KitchenThermostaticValve/controls/running_state
+    zb-bat-door:
+      topic: /devices/DoorSensor/controls/battery
+      unit: "%"
+    zb-bat-btn1:
+      topic: /devices/Button1/controls/battery
+      unit: "%"
+    zb-bat-btn2:
+      topic: /devices/Button2/controls/battery
+      unit: "%"
+    zb-bat-btn3:
+      topic: /devices/Button3/controls/battery
+      unit: "%"
+    zb-bat-leak-bath:
+      topic: /devices/LeakSensorBathRoom/controls/battery
+      unit: "%"
+    zb-bat-leak-kitchen:
+      topic: /devices/LeakSensorKitchen/controls/battery
+      unit: "%"
+    zb-bat-double-switch:
+      topic: /devices/Double switch/controls/battery
+      unit: "%"
+    zb-bat-trv-bed:
+      topic: /devices/BedroomThermostaticValve/controls/battery
+      unit: "%"
+    zb-bat-trv-kids:
+      topic: /devices/ChildroomThermostaticValve/controls/battery
+      unit: "%"
+    zb-bat-trv-kitchen:
+      topic: /devices/KitchenThermostaticValve/controls/battery
+      unit: "%"

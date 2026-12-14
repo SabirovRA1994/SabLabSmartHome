@@ -1,0 +1,83 @@
+# Bridge HA Roborock S5 Max <-> Wiren Board MQTT for SabLab UI.
+# Entity: vacuum.roborock_ru_321832275_s5e (Xiaomi Home, region ru).
+
+automation:
+  - id: sablab_roborock_state_to_mqtt
+    alias: SabLab Roborock state to MQTT
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id:
+          - vacuum.roborock_ru_321832275_s5e
+      - trigger: time_pattern
+        seconds: "/30"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - variables:
+          vac: vacuum.roborock_ru_321832275_s5e
+          prefix: RoborockS5Max
+      - condition: template
+        value_template: "{{ states(vac) not in ['unknown', 'unavailable', 'none'] }}"
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/state"
+          payload: "{{ states(vac) }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/battery"
+          payload: >-
+            {% set b = state_attr(vac, 'battery_level') %}
+            {% if b is none %}
+              {% set b = state_attr(vac, 'battery') %}
+            {% endif %}
+            {% if b is none %}
+              {% set bat_ent = device_entities(device_id(vac))
+                 | select('match', '^sensor\\.')
+                 | select('is_state_attr', 'device_class', 'battery')
+                 | list | first | default('') %}
+              {% if bat_ent and states(bat_ent) not in ['unknown', 'unavailable', 'none', ''] %}
+                {% set b = states(bat_ent) %}
+              {% endif %}
+            {% endif %}
+            {{ b if b is not none else '' }}
+          retain: true
+
+  - id: sablab_roborock_mqtt_command
+    alias: SabLab Roborock MQTT command
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/RoborockS5Max/controls/command/on
+    actions:
+      - variables:
+          vac: vacuum.roborock_ru_321832275_s5e
+          cmd: "{{ trigger.payload | lower | trim }}"
+      - choose:
+          - conditions: "{{ cmd in ['start', 'clean'] }}"
+            sequence:
+              - action: vacuum.start
+                target:
+                  entity_id: "{{ vac }}"
+          - conditions: "{{ cmd in ['pause'] }}"
+            sequence:
+              - action: vacuum.pause
+                target:
+                  entity_id: "{{ vac }}"
+          - conditions: "{{ cmd in ['dock', 'return', 'home'] }}"
+            sequence:
+              - action: vacuum.return_to_base
+                target:
+                  entity_id: "{{ vac }}"
+          - conditions: "{{ cmd in ['stop'] }}"
+            sequence:
+              - action: vacuum.stop
+                target:
+                  entity_id: "{{ vac }}"
+          - conditions: "{{ cmd in ['locate', 'find'] }}"
+            sequence:
+              - action: vacuum.locate
+                target:
+                  entity_id: "{{ vac }}"

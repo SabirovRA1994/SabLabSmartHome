@@ -1,0 +1,136 @@
+# Bridge HA Yandex Pogoda -> Wiren Board MQTT for SabLab UI (Климат — Улица).
+# Default entity: weather.yandex_pogoda (friendly name "Yandex Pogoda").
+# If you renamed the integration, update entity_id below.
+
+automation:
+  - id: sablab_yandex_weather_to_mqtt
+    alias: SabLab Yandex weather to MQTT
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id:
+          - weather.yandex_pogoda
+          - sensor.yandex_pogoda_temperature
+          - sensor.yandex_pogoda_feels_like_temperature
+          - sensor.yandex_pogoda_wind_speed
+          - sensor.yandex_pogoda_wind_gust
+          - sensor.yandex_pogoda_wind_bearing
+          - sensor.yandex_pogoda_wind_direction
+          - sensor.yandex_pogoda_condition_yandex
+          - sensor.yandex_pogoda_condition_homeassistant
+          - sensor.yandex_pogoda_minimal_forecast_temperature
+          - sensor.yandex_pogoda_data_update_time
+          - sensor.yandex_pogoda_next_sunrise
+          - sensor.yandex_pogoda_next_sunset
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - variables:
+          weather: weather.yandex_pogoda
+          prefix: YandexWeather
+      - condition: template
+        value_template: "{{ states(weather) not in ['unknown', 'unavailable', 'none'] }}"
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/condition"
+          payload: "{{ states(weather) }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/yandex_condition"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_condition_yandex' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'yandex_condition') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/ha_condition"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_condition_homeassistant' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else states(weather) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/temperature"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_temperature' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'temperature') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/feels_like"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_feels_like_temperature' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'apparent_temperature') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/wind_speed"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_wind_speed' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'wind_speed') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/wind_gust"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_wind_gust' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'wind_gust_speed') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/wind_bearing"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_wind_bearing' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else state_attr(weather, 'wind_bearing') | default('', true) }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/wind_direction"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_wind_direction' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else '' }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/min_forecast_temperature"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_minimal_forecast_temperature' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else '' }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/updated_at"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_data_update_time' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else '' }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/sunrise"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_next_sunrise' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else '' }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/sunset"
+          payload: >-
+            {% set s = 'sensor.yandex_pogoda_next_sunset' %}
+            {{ states(s) if states(s) not in ['unknown', 'unavailable'] else '' }}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/icon_url"
+          payload: "{{ state_attr(weather, 'entity_picture') | default('', true) }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/forecast_json"
+          payload: >-
+            {% set fc = state_attr(weather, 'forecast') %}
+            {{ fc | tojson if fc else '[]' }}
+          retain: true

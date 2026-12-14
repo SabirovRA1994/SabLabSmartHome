@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:sablab_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  flyway:
+    enabled: true
+
+auth:
+  bootstrap-login: owner
+  bootstrap-password: testpassword123
+  bootstrap-display-name: Owner
+  guest-login: guest
+  guest-password: guestpass123
+  guest-display-name: Гость
+  companion-api-token: super-secret-companion-token-12345
+
+companion:
+  family-users: "alex:Алексей:100000001,maria:Мария"

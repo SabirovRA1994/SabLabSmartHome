@@ -1,0 +1,11 @@
+# Copy to /etc/cloudflared/config.yml after restore-secrets.sh
+# UUID and credentials JSON live in /opt/sablab-secrets/cloudflared/ — not in git.
+
+tunnel: REPLACE_TUNNEL_UUID
+credentials-file: /root/.cloudflared/REPLACE_TUNNEL_UUID.json
+protocol: http2
+
+ingress:
+  - hostname: home.example.com
+    service: http://127.0.0.1:8088
+  - service: http_status:404

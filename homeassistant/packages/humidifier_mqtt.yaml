@@ -1,0 +1,422 @@
+# Bridge HA Xiaomi Smartmi Evaporative Humidifier 2 (zhimi.humidifier.ca4) <-> Wiren Board MQTT.
+# Entities (Xiaomi Home, region ru, did 334734798):
+#   - humidifier.zhimi_ru_334734798_ca4
+#   - select.zhimi_ru_334734798_ca4_fan_level_p_2_5   (options: Авто, Уровень 1..3)
+#   - select.zhimi_ru_334734798_ca4_brightness_p_5_2  (options: выключенный, мерцать, самый яркий)
+#   - sensor.zhimi_ru_334734798_ca4_water_level_p_2_7 (%)
+#   - sensor.zhimi_ru_334734798_ca4_temperature_p_3_7 (°C)
+#   - switch.zhimi_ru_334734798_ca4_dry_p_2_8
+#   - switch.zhimi_ru_334734798_ca4_alarm_p_4_1
+#   - switch.zhimi_ru_334734798_ca4_physical_controls_locked_p_6_1
+#   - event.zhimi_ru_334734798_ca4_low_water_level_e_2_1
+
+mqtt:
+  sensor:
+    - name: "SabLab Home Mode (MQTT)"
+      unique_id: sablab_mqtt_home_mode
+      state_topic: "/devices/HomeState/controls/mode"
+    - name: "SabLab Bedroom Humidity (MQTT)"
+      unique_id: sablab_mqtt_bedroom_humidity
+      state_topic: "/devices/wb-msw-v4_212/controls/Humidity"
+      unit_of_measurement: "%"
+
+input_boolean:
+  sablab_humidifier_low_water_notified:
+    name: SabLab Humidifier Low Water Notified
+    initial: false
+  sablab_humidifier_dry_notified:
+    name: SabLab Humidifier Dry Reminder Sent
+    initial: false
+
+input_datetime:
+  sablab_humidifier_dry_last_sent:
+    name: SabLab Humidifier Dry Reminder Last Sent
+    has_date: true
+    has_time: true
+
+template:
+  - binary_sensor:
+      - name: "SabLab Humidifier Stopped"
+        unique_id: sablab_humidifier_stopped
+        state: >-
+          {% set h = 'humidifier.zhimi_ru_334734798_ca4' %}
+          {% set w = 'sensor.zhimi_ru_334734798_ca4_water_level_p_2_7' %}
+          {% set h_state = states(h) %}
+          {% set action = state_attr(h, 'action') | default('', true) | lower %}
+          {% set water = states(w) | float(-1) %}
+          {{ h_state != 'on' or (action != '' and action != 'humidifying') or (water >= 0 and water <= 5) }}
+
+automation:
+  - id: sablab_humidifier_state_to_mqtt
+    alias: SabLab Humidifier state to MQTT
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - humidifier.zhimi_ru_334734798_ca4
+          - select.zhimi_ru_334734798_ca4_fan_level_p_2_5
+          - select.zhimi_ru_334734798_ca4_brightness_p_5_2
+          - sensor.zhimi_ru_334734798_ca4_water_level_p_2_7
+          - sensor.zhimi_ru_334734798_ca4_temperature_p_3_7
+          - switch.zhimi_ru_334734798_ca4_dry_p_2_8
+          - switch.zhimi_ru_334734798_ca4_alarm_p_4_1
+          - switch.zhimi_ru_334734798_ca4_physical_controls_locked_p_6_1
+      - trigger: time_pattern
+        seconds: "/30"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - variables:
+          hum: humidifier.zhimi_ru_334734798_ca4
+          fan_sel: select.zhimi_ru_334734798_ca4_fan_level_p_2_5
+          bright_sel: select.zhimi_ru_334734798_ca4_brightness_p_5_2
+          water_s: sensor.zhimi_ru_334734798_ca4_water_level_p_2_7
+          temp_s: sensor.zhimi_ru_334734798_ca4_temperature_p_3_7
+          dry_sw: switch.zhimi_ru_334734798_ca4_dry_p_2_8
+          alarm_sw: switch.zhimi_ru_334734798_ca4_alarm_p_4_1
+          lock_sw: switch.zhimi_ru_334734798_ca4_physical_controls_locked_p_6_1
+          prefix: XiaomiHumidifier
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/online"
+          payload: "{{ '0' if states(hum) in ['unknown', 'unavailable', 'none'] else '1' }}"
+          retain: true
+      - condition: template
+        value_template: "{{ states(hum) not in ['unknown', 'unavailable', 'none'] }}"
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/power"
+          payload: "{{ states(hum) }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/action"
+          payload: "{{ state_attr(hum, 'action') | default('', true) }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/humidity"
+          payload: "{{ state_attr(hum, 'current_humidity') if state_attr(hum, 'current_humidity') is not none else '' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/target_humidity"
+          payload: "{{ state_attr(hum, 'humidity') if state_attr(hum, 'humidity') is not none else '' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/water_level"
+          payload: "{{ states(water_s) if states(water_s) not in ['unknown', 'unavailable', 'none'] else '' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/temperature"
+          payload: "{{ states(temp_s) if states(temp_s) not in ['unknown', 'unavailable', 'none'] else '' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/fan_level"
+          payload: >-
+            {% set opts = state_attr(fan_sel, 'options') or [] %}
+            {% set cur = states(fan_sel) %}
+            {% if opts | length >= 4 and cur == opts[0] %}auto
+            {% elif opts | length >= 4 and cur == opts[1] %}1
+            {% elif opts | length >= 4 and cur == opts[2] %}2
+            {% elif opts | length >= 4 and cur == opts[3] %}3
+            {% else %}
+              {% set raw = cur | lower | replace('\u00a0', ' ') | trim %}
+              {% if raw in ['авто', 'auto'] %}auto
+              {% elif '1' in raw %}1
+              {% elif '2' in raw %}2
+              {% elif '3' in raw %}3
+              {% else %}{% endif %}
+            {% endif %}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/brightness"
+          payload: >-
+            {% set opts = state_attr(bright_sel, 'options') or [] %}
+            {% set cur = states(bright_sel) %}
+            {% if opts | length >= 3 and cur == opts[0] %}off
+            {% elif opts | length >= 3 and cur == opts[1] %}dim
+            {% elif opts | length >= 3 and cur == opts[2] %}bright
+            {% else %}{% endif %}
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/dry"
+          payload: "{{ '1' if states(dry_sw) == 'on' else '0' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/buzzer"
+          payload: "{{ '1' if states(alarm_sw) == 'on' else '0' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: "/devices/{{ prefix }}/controls/child_lock"
+          payload: "{{ '1' if states(lock_sw) == 'on' else '0' }}"
+          retain: true
+
+  - id: sablab_humidifier_mqtt_power
+    alias: SabLab Humidifier MQTT power
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/power/on
+    actions:
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['on', '1', 'true'] }}"
+            sequence:
+              - action: humidifier.turn_on
+                target:
+                  entity_id: humidifier.zhimi_ru_334734798_ca4
+        default:
+          - action: humidifier.turn_off
+            target:
+              entity_id: humidifier.zhimi_ru_334734798_ca4
+
+  - id: sablab_humidifier_mqtt_target_humidity
+    alias: SabLab Humidifier MQTT target humidity
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/target_humidity/on
+    actions:
+      - variables:
+          val: "{{ [[trigger.payload | int(50), 30] | max, 80] | min }}"
+      - action: humidifier.set_humidity
+        target:
+          entity_id: humidifier.zhimi_ru_334734798_ca4
+        data:
+          humidity: "{{ val }}"
+
+  - id: sablab_humidifier_mqtt_fan_level
+    alias: SabLab Humidifier MQTT fan level
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/fan_level/on
+    actions:
+      - variables:
+          fan_sel: select.zhimi_ru_334734798_ca4_fan_level_p_2_5
+          opts: "{{ state_attr('select.zhimi_ru_334734798_ca4_fan_level_p_2_5', 'options') or [] }}"
+          p: "{{ trigger.payload | lower | trim }}"
+          idx: "{{ {'auto': 0, '0': 0, '1': 1, 'level1': 1, '2': 2, 'level2': 2, '3': 3, 'level3': 3}.get(p, -1) }}"
+      - condition: template
+        value_template: "{{ idx >= 0 and idx < (opts | length) }}"
+      - action: select.select_option
+        target:
+          entity_id: "{{ fan_sel }}"
+        data:
+          option: "{{ opts[idx] }}"
+
+  - id: sablab_humidifier_mqtt_brightness
+    alias: SabLab Humidifier MQTT brightness
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/brightness/on
+    actions:
+      - variables:
+          bright_sel: select.zhimi_ru_334734798_ca4_brightness_p_5_2
+          opts: "{{ state_attr('select.zhimi_ru_334734798_ca4_brightness_p_5_2', 'options') or [] }}"
+          p: "{{ trigger.payload | lower | trim }}"
+          idx: "{{ {'off': 0, 'dark': 0, '0': 0, 'dim': 1, 'glimmer': 1, '1': 1, 'bright': 2, 'brightest': 2, '2': 2}.get(p, -1) }}"
+      - condition: template
+        value_template: "{{ idx >= 0 and idx < (opts | length) }}"
+      - action: select.select_option
+        target:
+          entity_id: "{{ bright_sel }}"
+        data:
+          option: "{{ opts[idx] }}"
+
+  - id: sablab_humidifier_mqtt_dry
+    alias: SabLab Humidifier MQTT dry mode
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/dry/on
+    actions:
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['on', '1', 'true'] }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.zhimi_ru_334734798_ca4_dry_p_2_8
+        default:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.zhimi_ru_334734798_ca4_dry_p_2_8
+
+  - id: sablab_humidifier_mqtt_buzzer
+    alias: SabLab Humidifier MQTT buzzer
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/buzzer/on
+    actions:
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['on', '1', 'true'] }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.zhimi_ru_334734798_ca4_alarm_p_4_1
+        default:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.zhimi_ru_334734798_ca4_alarm_p_4_1
+
+  - id: sablab_humidifier_mqtt_child_lock
+    alias: SabLab Humidifier MQTT child lock
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/XiaomiHumidifier/controls/child_lock/on
+    actions:
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['on', '1', 'true'] }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.zhimi_ru_334734798_ca4_physical_controls_locked_p_6_1
+        default:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.zhimi_ru_334734798_ca4_physical_controls_locked_p_6_1
+
+  # --- Telegram notifications via unified MQTT alert bus (sablab/notifications/alert) ---
+
+  - id: sablab_humidifier_low_water_alert
+    alias: SabLab Humidifier low water alert
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: event.zhimi_ru_334734798_ca4_low_water_level_e_2_1
+      - trigger: numeric_state
+        entity_id: sensor.zhimi_ru_334734798_ca4_water_level_p_2_7
+        below: 15
+        for: "00:01:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.sablab_humidifier_low_water_notified
+        state: "off"
+      - condition: template
+        value_template: >-
+          {% if trigger.entity_id == 'event.zhimi_ru_334734798_ca4_low_water_level_e_2_1' %}
+            {{ trigger.from_state is not none and trigger.from_state.state not in ['unknown', 'unavailable'] and trigger.to_state.state not in ['unknown', 'unavailable'] }}
+          {% else %}
+            true
+          {% endif %}
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.sablab_humidifier_low_water_notified
+      - variables:
+          water_raw: "{{ states('sensor.zhimi_ru_334734798_ca4_water_level_p_2_7') }}"
+          water_pct: "{{ water_raw | int(0) if water_raw not in ['unknown', 'unavailable', 'none', ''] else '' }}"
+          quiet: "{{ now().hour >= 23 or now().hour < 8 }}"
+      - action: mqtt.publish
+        data:
+          topic: "sablab/notifications/alert"
+          retain: false
+          payload: >-
+            {{ {
+              'type': 'humidifier_water_low',
+              'water': water_pct,
+              'silent': quiet,
+              'message': 'В увлажнителе заканчивается вода' ~ (' (' ~ water_pct ~ '%)' if water_pct != '' else '')
+            } | tojson }}
+
+  - id: sablab_humidifier_low_water_reset
+    alias: SabLab Humidifier low water flag reset
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.zhimi_ru_334734798_ca4_water_level_p_2_7
+        above: 24
+        for: "00:00:30"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.sablab_humidifier_low_water_notified
+
+  - id: sablab_humidifier_dry_reminder
+    alias: SabLab Humidifier stopped 1h + bedroom dry (<45%) + home
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.sablab_humidifier_stopped
+        to: "on"
+        for: "01:00:00"
+      - trigger: state
+        entity_id: sensor.sablab_home_mode_mqtt
+        to: "home"
+      - trigger: numeric_state
+        entity_id: sensor.sablab_bedroom_humidity_mqtt
+        below: 45
+        for: "00:02:00"
+      - trigger: time_pattern
+        minutes: "/30"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.sablab_humidifier_stopped
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ (as_timestamp(now()) - as_timestamp(states.binary_sensor.sablab_humidifier_stopped.last_changed)) >= 3600 }}
+      - condition: state
+        entity_id: sensor.sablab_home_mode_mqtt
+        state: "home"
+      - condition: template
+        value_template: >-
+          {% set h = states('sensor.sablab_bedroom_humidity_mqtt') %}
+          {{ h not in ['unknown', 'unavailable', 'none', ''] and (h | float(100)) < 45 }}
+      - condition: template
+        value_template: >-
+          {% if is_state('input_boolean.sablab_humidifier_dry_notified', 'off') %}
+            true
+          {% else %}
+            {% set last_ts = state_attr('input_datetime.sablab_humidifier_dry_last_sent', 'timestamp') | float(0) %}
+            {{ (as_timestamp(now()) - last_ts) >= 10800 }}
+          {% endif %}
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.sablab_humidifier_dry_notified
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.sablab_humidifier_dry_last_sent
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - variables:
+          bed_hum: "{{ states('sensor.sablab_bedroom_humidity_mqtt') | float(0) | round(0) | int }}"
+          water_raw: "{{ states('sensor.zhimi_ru_334734798_ca4_water_level_p_2_7') }}"
+          water_pct: "{{ water_raw | int(0) if water_raw not in ['unknown', 'unavailable', 'none', ''] else '' }}"
+          quiet: "{{ now().hour >= 23 or now().hour < 8 }}"
+      - action: mqtt.publish
+        data:
+          topic: "sablab/notifications/alert"
+          retain: false
+          payload: >-
+            {{ {
+              'type': 'humidifier_dry_reminder',
+              'humidity': bed_hum,
+              'water': water_pct,
+              'silent': quiet,
+              'message': 'Увлажнитель не работает, а в спальне очень сухо (' ~ bed_hum ~ '%), пополни пожалуйста.'
+            } | tojson }}
+
+  - id: sablab_humidifier_dry_reminder_reset
+    alias: SabLab Humidifier dry reminder reset when running
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.sablab_humidifier_stopped
+        to: "off"
+        for: "00:01:00"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.sablab_humidifier_dry_notified

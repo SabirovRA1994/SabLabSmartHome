@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStartSec=60
+Type=notify
+ExecStart=/usr/bin/cloudflared --no-autoupdate --protocol http2 --config /etc/cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

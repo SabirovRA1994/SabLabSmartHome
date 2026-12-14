@@ -1,0 +1,13 @@
+[Unit]
+Description=Restart Cloudflare tunnel when public URL goes down
+After=cloudflared.service
+Wants=cloudflared.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/sablab-tunnel-watch.sh
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

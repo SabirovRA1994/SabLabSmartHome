@@ -1,0 +1,226 @@
+# Bridge HA ASP-100 entities <-> Wiren Board MQTT for SabLab UI.
+
+automation:
+  - id: sablab_asp100_state_to_mqtt
+    alias: SabLab ASP-100 state to MQTT
+    mode: queued
+    max: 8
+    triggers:
+      - trigger: state
+        entity_id:
+          - climate.detskaia_brizer_detskaia
+          - climate.spalnia_brizer_spalnia
+          - sensor.detskaia_brizer_detskaia_filter_life
+          - sensor.spalnia_brizer_spalnia_filter_life
+          - select.detskaia_brizer_detskaia_melody
+          - select.spalnia_brizer_spalnia_melody
+          - switch.detskaia_brizer_detskaia_power
+          - switch.spalnia_brizer_spalnia_power
+      - trigger: time_pattern
+        seconds: "/30"
+    actions:
+      - variables:
+          devices:
+            - climate: climate.detskaia_brizer_detskaia
+              prefix: Asp100Kids
+              filter: sensor.detskaia_brizer_detskaia_filter_life
+              melody: select.detskaia_brizer_detskaia_melody
+            - climate: climate.spalnia_brizer_spalnia
+              prefix: Asp100Bedroom
+              filter: sensor.spalnia_brizer_spalnia_filter_life
+              melody: select.spalnia_brizer_spalnia_melody
+      - repeat:
+          for_each: "{{ devices }}"
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/online"
+                payload: "{{ '0' if states(repeat.item.climate) in ['unknown', 'unavailable', 'none'] else '1' }}"
+                retain: true
+            - condition: template
+              value_template: "{{ states(repeat.item.climate) not in ['unknown', 'unavailable', 'none'] }}"
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/hvac_mode"
+                payload: "{{ states(repeat.item.climate) }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/fan_speed"
+                payload: "{{ state_attr(repeat.item.climate, 'fan_mode') | default('', true) }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/temperature"
+                payload: "{{ state_attr(repeat.item.climate, 'temperature') | default('', true) }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/current_temperature"
+                payload: "{{ state_attr(repeat.item.climate, 'current_temperature') | default('', true) }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/preset"
+                payload: "{{ state_attr(repeat.item.climate, 'preset_mode') | default('', true) }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/filter"
+                payload: "{{ states(repeat.item.filter) if states(repeat.item.filter) not in ['unknown', 'unavailable'] else '' }}"
+                retain: true
+            - action: mqtt.publish
+              data:
+                topic: "/devices/{{ repeat.item.prefix }}/controls/melody"
+                payload: "{{ states(repeat.item.melody) if states(repeat.item.melody) not in ['unknown', 'unavailable'] else '' }}"
+                retain: true
+
+  - id: sablab_asp100_mqtt_hvac_kids
+    alias: SabLab ASP-100 kids MQTT hvac
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Kids/controls/hvac_mode/on
+    actions:
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.detskaia_brizer_detskaia
+        data:
+          hvac_mode: "{{ trigger.payload | lower }}"
+
+  - id: sablab_asp100_mqtt_hvac_bed
+    alias: SabLab ASP-100 bedroom MQTT hvac
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Bedroom/controls/hvac_mode/on
+    actions:
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.spalnia_brizer_spalnia
+        data:
+          hvac_mode: "{{ trigger.payload | lower }}"
+
+  - id: sablab_asp100_mqtt_speed_kids
+    alias: SabLab ASP-100 kids MQTT speed
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Kids/controls/fan_speed/on
+    actions:
+      - action: climate.set_fan_mode
+        target:
+          entity_id: climate.detskaia_brizer_detskaia
+        data:
+          fan_mode: "{{ trigger.payload }}"
+
+  - id: sablab_asp100_mqtt_speed_bed
+    alias: SabLab ASP-100 bedroom MQTT speed
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Bedroom/controls/fan_speed/on
+    actions:
+      - action: climate.set_fan_mode
+        target:
+          entity_id: climate.spalnia_brizer_spalnia
+        data:
+          fan_mode: "{{ trigger.payload }}"
+
+  - id: sablab_asp100_mqtt_temp_kids
+    alias: SabLab ASP-100 kids MQTT temperature
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Kids/controls/temperature/on
+    actions:
+      - action: climate.set_temperature
+        target:
+          entity_id: climate.detskaia_brizer_detskaia
+        data:
+          temperature: "{{ trigger.payload | float }}"
+
+  - id: sablab_asp100_mqtt_temp_bed
+    alias: SabLab ASP-100 bedroom MQTT temperature
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Bedroom/controls/temperature/on
+    actions:
+      - action: climate.set_temperature
+        target:
+          entity_id: climate.spalnia_brizer_spalnia
+        data:
+          temperature: "{{ trigger.payload | float }}"
+
+  - id: sablab_asp100_mqtt_preset_kids
+    alias: SabLab ASP-100 kids MQTT preset
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Kids/controls/preset/on
+    actions:
+      - action: climate.set_preset_mode
+        target:
+          entity_id: climate.detskaia_brizer_detskaia
+        data:
+          preset_mode: "{{ trigger.payload | lower }}"
+
+  - id: sablab_asp100_mqtt_preset_bed
+    alias: SabLab ASP-100 bedroom MQTT preset
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Bedroom/controls/preset/on
+    actions:
+      - action: climate.set_preset_mode
+        target:
+          entity_id: climate.spalnia_brizer_spalnia
+        data:
+          preset_mode: "{{ trigger.payload | lower }}"
+
+  - id: sablab_asp100_mqtt_melody_kids
+    alias: SabLab ASP-100 kids MQTT melody
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Kids/controls/melody/on
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.detskaia_brizer_detskaia_melody
+        data:
+          option: "{{ trigger.payload | lower | replace('\"', '') | trim }}"
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['mute', '0', 'off'] }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.detskaia_brizer_detskaia_button_sound
+        default:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.detskaia_brizer_detskaia_button_sound
+
+  - id: sablab_asp100_mqtt_melody_bed
+    alias: SabLab ASP-100 bedroom MQTT melody
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: /devices/Asp100Bedroom/controls/melody/on
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.spalnia_brizer_spalnia_melody
+        data:
+          option: "{{ trigger.payload | lower | replace('\"', '') | trim }}"
+      - choose:
+          - conditions: "{{ trigger.payload | lower | trim in ['mute', '0', 'off'] }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.spalnia_brizer_spalnia_button_sound
+        default:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.spalnia_brizer_spalnia_button_sound

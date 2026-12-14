@@ -1,0 +1,5 @@
+default_config:
+
+homeassistant:
+  packages: !include_dir_named packages
+  time_zone: Europe/Moscow

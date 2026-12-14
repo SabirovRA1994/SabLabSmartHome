@@ -1,0 +1,475 @@
+package com.sablab.commandapi;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class CompanionApiIntegrationTest {
+
+  private static final String BOT_TOKEN = "super-secret-companion-token-12345";
+
+  @Autowired private MockMvc mvc;
+  @Autowired private ObjectMapper mapper;
+  @MockitoBean private MqttCommandPublisher mqtt;
+
+  @Test
+  void companionTokenIsStrictlyScopedAwayFromRelaysAndSensors() throws Exception {
+    mvc.perform(get("/api/v1/shopping/active"))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(get("/api/v1/shopping/active").header("X-Companion-Token", "wrong-token"))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(get("/api/v1/shopping/active").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.list.status", is("active")));
+
+    // Bot token MUST NEVER access water-valve, leakage-reset, v-out, non-whitelisted relays, sensors, or snapshot
+    mvc.perform(post("/api/v1/relays/water-valve/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(post("/api/v1/relays/leakage-reset/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(post("/api/v1/relays/v-out/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(post("/api/v1/relays/floor-bath/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(get("/api/v1/snapshot").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    mvc.perform(get("/api/v1/sensors").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    // Whitelisted lights, New Year, breezer relay & writable sensor ARE allowed for companion-bot
+    mvc.perform(post("/api/v1/relays/kitchen/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isAccepted());
+
+    mvc.perform(post("/api/v1/relays/new-year/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isAccepted());
+
+    mvc.perform(post("/api/v1/relays/asp100-bed/on").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isAccepted());
+
+    mvc.perform(
+            post("/api/v1/sensors/asp100-bed-speed")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "3"}
+                    """))
+        .andExpect(status().isAccepted());
+  }
+
+  @Test
+  void shoppingCategoriesAreIndependentAndMovable() throws Exception {
+    MvcResult res =
+        mvc.perform(
+                post("/api/v1/shopping/items")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "telegramUserId": 100000001,
+                          "items": [
+                            {"title": "Куртка зимняя", "category": "clothes"},
+                            {"title": "Выбрать регистратор", "category": "attention"}
+                          ]
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.overview.clothes.items[0].title", is("Куртка зимняя")))
+            .andExpect(jsonPath("$.overview.attention.items[0].title", is("Выбрать регистратор")))
+            .andReturn();
+
+    JsonNode body = mapper.readTree(res.getResponse().getContentAsString());
+    long jacketId = body.get("created").get(0).get("id").asLong();
+    long dashcamId = body.get("created").get(1).get("id").asLong();
+
+    // Move jacket to attention
+    mvc.perform(
+            post("/api/v1/shopping/items/" + jacketId + "/move")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"category": "attention"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.category", is("attention")));
+
+    // Clean up test items
+    mvc.perform(delete("/api/v1/shopping/items/" + jacketId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete("/api/v1/shopping/items/" + dashcamId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void shoppingLifecycleAddToggleCloseWithCarryOver() throws Exception {
+    MvcResult added =
+        mvc.perform(
+                post("/api/v1/shopping/items")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "items": [
+                            {"title": "Молоко", "quantity": "2 л", "addedBy": "Алексей"},
+                            {"title": "Хлеб", "quantity": "1 шт", "addedBy": "Алексей"}
+                          ]
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.created", hasSize(2)))
+            .andReturn();
+
+    JsonNode createdJson = mapper.readTree(added.getResponse().getContentAsString());
+    long milkId = createdJson.get("created").get(0).get("id").asLong();
+
+    // Mark milk bought
+    mvc.perform(
+            post("/api/v1/shopping/items/" + milkId + "/toggle")
+                .header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.bought", is(true)));
+
+    // Close active list and carry over unbought (Bread)
+    mvc.perform(
+            post("/api/v1/shopping/lists/close")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"carryOverUnbought": true, "nextTitle": "Новый список Лента"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.closedList.status", is("closed")))
+        .andExpect(jsonPath("$.activeList.status", is("active")))
+        .andExpect(jsonPath("$.activeList.title", is("Новый список Лента")))
+        .andExpect(jsonPath("$.carriedCount", is(1)))
+        .andExpect(jsonPath("$.items[0].title", is("Хлеб")));
+
+    // Check headers list includes both active and closed
+    mvc.perform(get("/api/v1/shopping/lists").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].status", is("active")));
+  }
+
+  @Test
+  void trashReminderUpdatesDbAndPublishesMqtt() throws Exception {
+    mvc.perform(
+            post("/api/v1/trash")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"needed": true, "note": "Полный пакет на кухне", "actor": "Алексей"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.needed", is(true)))
+        .andExpect(jsonPath("$.note", is("Полный пакет на кухне")))
+        .andExpect(jsonPath("$.updatedBy", is("Алексей")));
+
+    verify(mqtt, atLeastOnce()).publishBestEffort(anyString(), anyString(), anyBoolean());
+
+    mvc.perform(
+            post("/api/v1/trash")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"needed": false, "actor": "Алексей"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.needed", is(false)));
+  }
+
+  @Test
+  void usersTableResolvesSeededFamilyMembers() throws Exception {
+    mvc.perform(get("/api/v1/users").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(2)))
+        .andExpect(jsonPath("$[0].displayName", is("Алексей")))
+        .andExpect(jsonPath("$[1].displayName", is("Мария")));
+
+    MvcResult created =
+        mvc.perform(
+                post("/api/v1/shopping/items")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "telegramUserId": 100000001,
+                          "items": [{"title": "Сыр", "quantity": "300 г"}]
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.created[0].addedBy", is("Алексей")))
+            .andExpect(jsonPath("$.created[0].addedByUserId", is(1)))
+            .andReturn();
+
+    long cheeseId = mapper.readTree(created.getResponse().getContentAsString()).get("created").get(0).get("id").asLong();
+    mvc.perform(delete("/api/v1/shopping/items/" + cheeseId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void notesInboxCreatesAndExportsMarkdown() throws Exception {
+    MvcResult res =
+        mvc.perform(
+                post("/api/v1/notes")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "rawText": "Поставить геркон на входную дверь и связать с Алисой #smarthome #door",
+                          "sourceType": "text",
+                          "author": "Алексей"
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.tags", containsString("smarthome")))
+            .andExpect(jsonPath("$.tags", containsString("door")))
+            .andExpect(jsonPath("$.status", is("inbox")))
+            .andReturn();
+
+    long noteId = mapper.readTree(res.getResponse().getContentAsString()).get("id").asLong();
+
+    mvc.perform(get("/api/v1/notes/" + noteId + "/markdown").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("tags: [smarthome, door]")))
+        .andExpect(content().string(containsString("Поставить геркон на входную дверь")));
+
+    mvc.perform(delete("/api/v1/notes/" + noteId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void tasksLifecycleWorksWithAuthorResolution() throws Exception {
+    MvcResult res =
+        mvc.perform(
+                post("/api/v1/tasks")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "title": "Найти кейс для iPad",
+                          "telegramUserId": 100000001
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.title", is("Найти кейс для iPad")))
+            .andExpect(jsonPath("$.done", is(false)))
+            .andExpect(jsonPath("$.createdBy", is("Алексей")))
+            .andExpect(jsonPath("$.createdByUserId", is(1)))
+            .andReturn();
+
+    long taskId = mapper.readTree(res.getResponse().getContentAsString()).get("id").asLong();
+
+    // Update dueDate to move task into calendar, then clear it
+    mvc.perform(
+            post("/api/v1/tasks/" + taskId + "/due-date")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dueDate": "2026-12-20"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.dueDate", is("2026-12-20")));
+
+    mvc.perform(
+            post("/api/v1/tasks/" + taskId + "/due-date")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"dueDate": null}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.dueDate").value(org.hamcrest.Matchers.nullValue()));
+
+    // Create task directly with dueDate
+    MvcResult datedRes =
+        mvc.perform(
+                post("/api/v1/tasks")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "title": "Поменять фильтры",
+                          "telegramUserId": 100000001,
+                          "dueDate": "2026-12-25"
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.dueDate", is("2026-12-25")))
+            .andReturn();
+    long datedTaskId =
+        mapper.readTree(datedRes.getResponse().getContentAsString()).get("id").asLong();
+
+    // Invalid dueDate returns 400
+    mvc.perform(
+            post("/api/v1/tasks")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"title": "Плохая дата", "dueDate": "25-12-2026"}
+                    """))
+        .andExpect(status().isBadRequest());
+
+    mvc.perform(delete("/api/v1/tasks/" + datedTaskId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+
+    mvc.perform(post("/api/v1/tasks/" + taskId + "/toggle").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.done", is(true)));
+
+    mvc.perform(post("/api/v1/tasks/clear-done").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deleted", is(1)));
+  }
+
+  @Test
+  void guestAccountIsStrictlyReadOnlyAndIsolatedFromPrivateData() throws Exception {
+    MvcResult loginRes =
+        mvc.perform(
+                post("/api/v1/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"login": "guest", "password": "guestpass123"}
+                        """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.login", is("guest")))
+            .andExpect(jsonPath("$.role", is("guest")))
+            .andReturn();
+
+    Cookie session = loginRes.getResponse().getCookie("sablab_session");
+    org.junit.jupiter.api.Assertions.assertNotNull(session);
+
+    // Allowed: /auth/me and read-only telemetry snapshot
+    mvc.perform(get("/api/v1/auth/me").cookie(session))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.role", is("guest")));
+
+    mvc.perform(get("/api/v1/snapshot").cookie(session))
+        .andExpect(status().isOk());
+
+    // Forbidden: any relay or sensor write, voice control
+    mvc.perform(post("/api/v1/relays/kitchen/on").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(post("/api/v1/relays/water-valve/on").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(post("/api/v1/relays/asp100-bed/on").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(
+            post("/api/v1/sensors/asp100-bed-speed")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "4"}
+                    """))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(
+            post("/api/v1/sensors/home-mode")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "away"}
+                    """))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(post("/api/v1/voice").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    // Forbidden: private household DB sections (both read and write)
+    mvc.perform(get("/api/v1/shopping/overview").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(get("/api/v1/tasks").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(get("/api/v1/notes").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(get("/api/v1/trash").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    mvc.perform(get("/api/v1/users").cookie(session))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error", is("guest_read_only")));
+
+    verify(mqtt, never()).publish(anyString(), anyString());
+
+    // Allowed: logout invalidates session
+    mvc.perform(post("/api/v1/auth/logout").cookie(session))
+        .andExpect(status().isOk());
+
+    mvc.perform(get("/api/v1/auth/me").cookie(session))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void loginRateLimitNormalizesLoginCaseAndWhitespace() throws Exception {
+    String[] variants = {"bruteuser", "BruteUser", " BRUTEUSER ", "bRuTeUsEr", "bruteuser "};
+    for (String variant : variants) {
+      mvc.perform(
+              post("/api/v1/auth/login")
+                  .header("X-Real-IP", "10.20.30.40")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"login\":\"" + variant + "\",\"password\":\"wrong\"}"))
+          .andExpect(status().isUnauthorized());
+    }
+    mvc.perform(
+            post("/api/v1/auth/login")
+                .header("X-Real-IP", "10.20.30.40")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"BRUTEUSER\",\"password\":\"wrong\"}"))
+        .andExpect(status().isTooManyRequests());
+  }
+}

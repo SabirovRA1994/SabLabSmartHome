@@ -1,0 +1,50 @@
+# Optional CPU-only local AI overlay for SabLab Companion Bot (STT + lightweight LLM).
+# Works identically on local dev PC (CPU mode) and on sablab-srv (i3-12100, 16 GB RAM).
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d
+#   docker exec sablab-ollama ollama pull qwen2.5:3b
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sablab-ollama
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Moscow
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "24h"
+    ports:
+      - "127.0.0.1:${OLLAMA_LOCAL_PORT:-11434}:11434"
+    volumes:
+      - sablab_ollama:/root/.ollama
+    cpus: 4.0
+    mem_limit: 4g
+
+  whisper:
+    image: fedirz/faster-whisper-server:latest-cpu
+    container_name: sablab-whisper
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Moscow
+      WHISPER__MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__TTL: "-1"
+    ports:
+      - "127.0.0.1:${WHISPER_LOCAL_PORT:-8000}:8000"
+    volumes:
+      - sablab_whisper:/root/.cache/huggingface
+    cpus: 4.0
+    mem_limit: 2g
+
+  companion-bot:
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      STT_BASE_URL: ${STT_BASE_URL:-http://whisper:8000/v1}
+      STT_MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+
+volumes:
+  sablab_ollama:
+  sablab_whisper:
