@@ -46,6 +46,7 @@ import {
   mergeGuestOverrides,
   type GuestOverrides,
 } from './guestDemo'
+import { MarkdownView } from './MarkdownView'
 import { MQTT_TOPIC_GROUPS } from './mqttCatalog'
 import { useScreenWakeLock } from './wakeLock'
 import { startWavRecorder, type WavRecorderHandle } from './wavRecorder'
@@ -993,11 +994,29 @@ function App() {
           const mapped = value === 'start' ? 'cleaning' : value === 'pause' ? 'paused' : 'docked'
           updateSensor('vacuum-state', mapped)
         }
+        let nextRelays = current.relays
         if (id === 'home-mode') {
-          updateSensor('security-state', value === 'home' ? 'disarmed' : 'armed_away')
+          updateSensor(
+            'security-state',
+            value === 'away' ? 'armed_away' : value === 'leaving' ? 'arming' : 'disarmed',
+          )
+          if (value === 'night') {
+            nextRelays = { ...current.relays }
+            for (const floorId of ['floor-bath', 'floor-hall']) {
+              const prevRelay = nextRelays[floorId]
+              const updatedRelay = {
+                id: floorId,
+                topic: prevRelay?.topic ?? floorId,
+                on: false,
+                value: 'off',
+              }
+              nextRelays[floorId] = updatedRelay
+              guestOverridesRef.current.relays[floorId] = updatedRelay
+            }
+          }
         }
         setGuestDemoDirty(hasGuestOverrides(guestOverridesRef.current))
-        return { ...current, sensors: nextSensors }
+        return { ...current, relays: nextRelays, sensors: nextSensors }
       })
       return
     }
@@ -1331,8 +1350,7 @@ function App() {
             {(() => {
               const totalRemaining = shoppingOverview
                 ? (shoppingOverview.groceries?.list.remainingCount ?? 0) +
-                  (shoppingOverview.clothes?.list.remainingCount ?? 0) +
-                  (shoppingOverview.attention?.list.remainingCount ?? 0)
+                  (shoppingOverview.clothes?.list.remainingCount ?? 0)
                 : 0
               return totalRemaining > 0 ? <span className="nav-badge">{totalRemaining}</span> : null
             })()}
@@ -1742,8 +1760,10 @@ function HomePage({
   const onBattery = isActive(snapshot?.sensors['power-on-battery']?.value)
   const valveOn = snapshot?.relays['water-valve']?.on ?? false
   const rawHomeMode = (snapshot?.sensors['home-mode']?.value ?? '').trim().toLowerCase()
-  const homeMode: 'home' | 'leaving' | 'away' =
-    rawHomeMode === 'away' || rawHomeMode === 'leaving' ? rawHomeMode : 'home'
+  const homeMode: 'home' | 'night' | 'leaving' | 'away' =
+    rawHomeMode === 'away' || rawHomeMode === 'leaving' || rawHomeMode === 'night'
+      ? rawHomeMode
+      : 'home'
   const securityState = (snapshot?.sensors['security-state']?.value ?? '').trim().toLowerCase()
   const homeModeBusy = Boolean(busy['home-mode'])
   const newYearOn = snapshot?.relays['new-year']?.on ?? false
@@ -1944,7 +1964,7 @@ function HomePage({
         <div className="home-top-main">
           <section className="block">
             <h2>Статус дома</h2>
-            <div className="home-top-row">
+            <div className="home-top-row home-status-row">
           <button
             type="button"
             className={
@@ -1955,7 +1975,7 @@ function HomePage({
             disabled={homeModeBusy}
             aria-pressed={homeMode === 'away' || homeMode === 'leaving'}
             onClick={() =>
-              onSetSensor('home-mode', homeMode === 'home' ? 'leaving' : 'home')
+              onSetSensor('home-mode', homeMode === 'away' || homeMode === 'leaving' ? 'home' : 'leaving')
             }
           >
             <span
@@ -1965,7 +1985,7 @@ function HomePage({
                   : 'tile-icon'
               }
             >
-              {homeMode === 'home' ? <IconHome /> : <IconLogout />}
+              {homeMode === 'away' || homeMode === 'leaving' ? <IconLogout /> : <IconHome />}
             </span>
             <span className="scene-btn-copy">
               <strong>
@@ -1977,16 +1997,37 @@ function HomePage({
               </strong>
               <span className="scene-btn-sub">
                 {homeMode === 'leaving'
-                  ? 'Нажать — отменить уход (Home)'
+                  ? 'Нажать — отменить (Home)'
                   : homeMode === 'away'
-                    ? 'Нажать — вернуться в Home и снять охрану'
-                    : 'Нажать — включить Away (уход 20 с)'}
+                    ? 'Нажать — снять охрану'
+                    : 'Нажать — Away (20 с)'}
               </span>
             </span>
           </button>
           <button
             type="button"
-            className={anySceneOn ? 'scene-btn is-card is-on' : 'scene-btn is-card'}
+            className={homeMode === 'night' ? 'scene-btn is-card is-on' : 'scene-btn is-card'}
+            disabled={homeModeBusy}
+            aria-pressed={homeMode === 'night'}
+            onClick={() =>
+              onSetSensor('home-mode', homeMode === 'night' ? 'home' : 'night')
+            }
+          >
+            <span className={homeMode === 'night' ? 'tile-icon is-on' : 'tile-icon'}>
+              <IconMoon />
+            </span>
+            <span className="scene-btn-copy">
+              <strong>{homeMode === 'night' ? 'Ночь · Вкл' : 'Ночь'}</strong>
+              <span className="scene-btn-sub">
+                {homeMode === 'night'
+                  ? 'Полы выкл · нажать — Home'
+                  : '00:00–07:00 · полы выкл'}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={anySceneOn ? 'scene-btn is-card is-on scene-card-span' : 'scene-btn is-card scene-card-span'}
             aria-expanded={scenesOpen}
             onClick={() => setScenesOpen(true)}
           >
@@ -2475,6 +2516,8 @@ function StatusChips({
         <span className="status-chip is-warn">Ухожу (20 с)…</span>
       ) : normalizedMode === 'away' || normalizedSecurity === 'armed_away' ? (
         <span className="status-chip is-warn">Away · Охрана</span>
+      ) : normalizedMode === 'night' ? (
+        <span className="status-chip is-warn">Ночь</span>
       ) : apiOk ? (
         <span className="status-chip is-ok">Дома</span>
       ) : null}
@@ -3888,6 +3931,18 @@ function SystemPage({
   const vOutOn = snapshot?.relays['v-out']?.on ?? false
   const gasThreshold = isActive(snapshot?.sensors['gas-threshold']?.value)
   const gasFault = isActive(snapshot?.sensors['gas-fault']?.value)
+  const [openDoc, setOpenDoc] = useState<'automation' | 'scenarios' | null>(null)
+
+  useEffect(() => {
+    if (!openDoc) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenDoc(null)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [openDoc])
   const leaks = useMemo(
     () => [
       { id: 'leak-bath', label: 'Протечка ванная, беспроводной' },
@@ -4118,6 +4173,55 @@ function SystemPage({
       ) : (
         <>
         <section className="block">
+          <h2>Автоматизация</h2>
+          <div className="manuals-grid">
+            <article className="tile manual-card">
+              <div className="manual-head">
+                <span className="tile-icon">
+                  <IconNote />
+                </span>
+                <div>
+                  <h3>Алгоритмы автоматизации</h3>
+                  <p className="manual-model">AUTOMATION.md</p>
+                </div>
+              </div>
+              <p className="manual-desc">
+                Статусы дома (Home / Ночь / Away), охрана, пороги CO₂, тёплые полы и напоминание о мусоре.
+              </p>
+              <button
+                type="button"
+                className="manual-link manual-link-btn"
+                onClick={() => setOpenDoc('automation')}
+              >
+                Открыть описание ›
+              </button>
+            </article>
+
+            <article className="tile manual-card">
+              <div className="manual-head">
+                <span className="tile-icon">
+                  <IconSparkles />
+                </span>
+                <div>
+                  <h3>Сценарии и выключатели</h3>
+                  <p className="manual-model">SCENARIOS.md</p>
+                </div>
+              </div>
+              <p className="manual-desc">
+                Полный справочник всех выключателей, нажатий, сцен («Проветрить», «С наступающим») и зуммера.
+              </p>
+              <button
+                type="button"
+                className="manual-link manual-link-btn"
+                onClick={() => setOpenDoc('scenarios')}
+              >
+                Открыть справочник ›
+              </button>
+            </article>
+          </div>
+        </section>
+
+        <section className="block">
           <h2>Инструкции</h2>
           <div className="manuals-grid">
             <article className="tile manual-card">
@@ -4203,6 +4307,44 @@ function SystemPage({
             </div>
           ))}
         </section>
+        {openDoc ? (
+          <div className="modal-backdrop" role="presentation" onClick={() => setOpenDoc(null)}>
+            <div
+              className="modal-panel doc-modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label={openDoc === 'automation' ? 'Алгоритмы автоматизации' : 'Сценарии и выключатели'}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <article className="tile device-modal doc-modal">
+                <header className="device-modal-head">
+                  <span className="tile-icon is-on">
+                    {openDoc === 'automation' ? <IconNote /> : <IconSparkles />}
+                  </span>
+                  <div className="device-modal-title">
+                    <h3>{openDoc === 'automation' ? 'Автоматизация' : 'Сценарии и выключатели'}</h3>
+                    <p className="tile-meta">
+                      {openDoc === 'automation' ? 'AUTOMATION.md' : 'SCENARIOS.md'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="modal-close"
+                    aria-label="Закрыть"
+                    onClick={() => setOpenDoc(null)}
+                  >
+                    <IconClose />
+                  </button>
+                </header>
+                <div className="doc-modal-body">
+                  <MarkdownView
+                    markdown={openDoc === 'automation' ? __AUTOMATION_DOC__ : __SCENARIOS_DOC__}
+                  />
+                </div>
+              </article>
+            </div>
+          </div>
+        ) : null}
         </>
       )}
     </div>

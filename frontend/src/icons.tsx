@@ -425,3 +425,12 @@ export function IconSparkles(props: IconProps) {
     </Svg>
   )
 }
+
+export function IconEdit(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5l-4 1 1-4Z" />
+      <path d="m14 7 3 3" />
+    </Svg>
+  )
+}

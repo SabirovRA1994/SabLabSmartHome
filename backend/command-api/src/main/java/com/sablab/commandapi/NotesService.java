@@ -193,6 +193,43 @@ public class NotesService {
   }
 
   @Transactional
+  public IdeaNote update(long id, String title, String rawText) {
+    IdeaNote existing = getById(id);
+    String nextRaw = rawText == null ? existing.rawText() : rawText.trim();
+    if (nextRaw.isEmpty()) {
+      throw new IllegalArgumentException("Note text must not be blank");
+    }
+    String nextTitle;
+    if (title != null) {
+      String cleaned = clean(title, 160);
+      nextTitle = cleaned.isEmpty() ? deriveTitle(nextRaw) : cleaned;
+    } else if (existing.title().equals(deriveTitle(existing.rawText()))) {
+      nextTitle = deriveTitle(nextRaw);
+    } else {
+      nextTitle = existing.title().isEmpty() ? deriveTitle(nextRaw) : existing.title();
+    }
+    String nextTags = normalizeTags(null, nextRaw + " " + existing.transcript());
+    Instant createdAt = existing.createdAt() != null ? existing.createdAt() : Instant.now();
+    String nextMarkdown =
+        buildDefaultMarkdown(
+            nextTitle,
+            nextRaw,
+            existing.transcript(),
+            nextTags,
+            existing.sourceType(),
+            existing.author(),
+            createdAt);
+    jdbc.update(
+        "UPDATE idea_notes SET title = ?, raw_text = ?, tags = ?, markdown_body = ? WHERE id = ?",
+        nextTitle,
+        nextRaw,
+        nextTags,
+        nextMarkdown,
+        id);
+    return findById(id).orElseThrow();
+  }
+
+  @Transactional
   public IdeaNote updateStatus(long id, String status) {
     String normalized = normalizeStatus(status);
     Instant processedAt = "processed".equals(normalized) ? Instant.now() : null;

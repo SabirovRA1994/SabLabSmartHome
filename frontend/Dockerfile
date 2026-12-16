@@ -1,6 +1,6 @@
 FROM node:22-alpine AS build
 WORKDIR /src
-COPY VERSION VERSION
+COPY VERSION AUTOMATION.md SCENARIOS.md ./
 COPY frontend/package.json frontend/package-lock.json frontend/
 WORKDIR /src/frontend
 RUN npm ci

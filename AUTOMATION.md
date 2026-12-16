@@ -14,7 +14,7 @@
 
 | Устройство / контрол | Топик MQTT | Значения |
 | --- | --- | --- |
-| `HomeState/mode` | `/devices/HomeState/controls/mode` (`.../on` для записи) | `home` · `leaving` · `away` |
+| `HomeState/mode` | `/devices/HomeState/controls/mode` (`.../on` для записи) | `home` · `night` · `leaving` · `away` |
 | `HomeState/changed_at` | `/devices/HomeState/controls/changed_at` | timestamp (мс) |
 | `Security/state` | `/devices/Security/controls/state` | `disarmed` · `arming` · `armed_away` *(резерв: `pending`, `triggered`)* |
 | `Security/armed` | `/devices/Security/controls/armed` | `1` / `0` |
@@ -25,7 +25,7 @@
 | --- | --- |
 | Одинарное (Single) | Вкл / выкл свет в коридоре (`wb-mr6cu_74/K3`) |
 | Долгое (Long) | Перевод в `leaving` (задержка 20 с → `away` + охрана `armed_away`) |
-| Двойное (Double) | Перевод в `home` (снятие охраны / возвращение домой или отмена `leaving`) |
+| Двойное (Double) | Если охрана/`leaving` → перевод в `home`; если `home` или `night` → выкл весь свет без смены режима |
 
 *(На проходном выключателе коридора `wb-mcm8_72/Input 4` двойное нажатие отключено.)*
 
@@ -34,15 +34,19 @@
 ```mermaid
 stateDiagram-v2
   [*] --> home
-  home --> leaving: Long Input 5 / «Ушёл» в пульте
+  home --> night: 00:00 (cron) / «Ночь» в пульте
+  night --> home: 07:00 (cron) / «Ночь» в пульте
+  home --> leaving: Long Input 5 / «Away» в пульте
+  night --> leaving: Long Input 5 / «Away» в пульте
   leaving --> away: таймер 20 с
-  leaving --> home: Double Input 5 / «Я дома» (отмена)
+  leaving --> home: Double Input 5 / «Отменить»
   away --> home: Double Input 5 / «Я дома»
 ```
 
+- **`night` (00:00–07:00 по расписанию или вручную в пульте):** без звука и без охраны; сохраняет снимок тёплых полов (`sablab-climate-night`) и выключает **пол в ванной** (`BathroomFloorHeating`) и **пол в коридоре** (`HallFloorHeating`), **стена в ванной** (`BathroomWallHeating`) остаётся включённой. Если вручную выключить `night` (перейти в `home`) после 00:00 — полы восстанавливаются и остаются включёнными до следующей полуночи. В 07:00 режим `night` тихо завершается и возвращает полы по снимку.
 - **`leaving` (20 с):** сразу гасится **весь свет (включая коридор)**; `Security/state = arming`.
-- **`away`:** гасится свет коридора и выключается режим «С наступающим» (`NewYear/enabled = 0`); сохраняется снимок тёплых полов (`sablab-climate-away`) и приточек (`sablab-vent-away`) в `PersistentStorage`; полы → `off`; приточки → политика CO₂ (`startAwayPolicy`); `Security/state = armed_away`.
-- **`home`:** `Security/state = disarmed`; при выходе из `away` останавливаются таймеры приточек, тёплые полы и приточки восстанавливаются **строго по снимку** (выключенные до ухода приборы не включаются).
+- **`away`:** гасится свет коридора и выключается режим «С наступающим» (`NewYear/enabled = 0`); сохраняется снимок тёплых полов (`sablab-climate-away`, с учётом доночного снимка при уходе из `night`) и приточек (`sablab-vent-away`) в `PersistentStorage`; все 3 контура полов → `off`; приточки → политика CO₂ (`startAwayPolicy`); `Security/state = armed_away`.
+- **`home`:** `Security/state = disarmed`; при выходе из `away` останавливаются таймеры приточек, тёплые полы и приточки восстанавливаются **строго по снимку**; при выходе из `night` тихо восстанавливаются пол в ванной и коридоре по ночному снимку.
 
 ---
 

@@ -5,9 +5,12 @@
 // перезапуск wb-rules / ребут контроллера.
 //
 // Режимы HomeState/mode:
-//   - "home"    — дома (обычная работа; зуммер: disarm, 15%)
+//   - "home"    — дома (обычная работа; зуммер: disarm 15% при выходе из away/leaving)
+//   - "night"   — ночь (00:00–07:00 по расписанию или вручную; тихо выключает тёплые полы
+//                 в ванной и коридоре со снимком, стена в ванной остаётся включённой,
+//                 охрана не включается; при выходе в home полы возвращаются по снимку)
 //   - "leaving" — уходим: сразу гасит весь свет (включая коридор), зуммер arm (15%), задержка 20 с до away
-//   - "away"    — никого нет (охрана armed_away, свет/NewYear/AirOut выкл, полы off со снимком, приточка по CO2)
+//   - "away"    — никого нет (охрана armed_away, свет/NewYear/AirOut выкл, все полы off со снимком, приточка по CO2)
 //
 // Состояния Security/state (задел под полноценную охрану):
 //   - "disarmed"   — охрана снята
@@ -19,9 +22,9 @@
 // Управление:
 //   - Выключатель у входа (wb-mcm8_82/Input 5 в Light.js):
 //       Long Press   -> HomeState/mode = "leaving"
-//       Double Press -> снять охрану / отменить уход (home), а если уже дома -> выкл весь свет без охраны
+//       Double Press -> снять охрану / отменить уход (home), а если дома/ночь -> выкл весь свет без охраны
 //   - Пульт / MQTT:
-//       /devices/HomeState/controls/mode/on  = "home" | "leaving" | "away"
+//       /devices/HomeState/controls/mode/on  = "home" | "night" | "leaving" | "away"
 // =============================================================================
 
 var scriptStartTime = new Date();
@@ -37,7 +40,7 @@ sablabVent.initMqttCache();
 
 var LEAVING_DELAY_MS = 20 * 1000;
 
-var VALID_MODES = ["home", "leaving", "away"];
+var VALID_MODES = ["home", "night", "leaving", "away"];
 var VALID_SECURITY = ["disarmed", "arming", "armed_away", "pending", "triggered"];
 
 var store = new PersistentStorage("sablab-home-state", { global: true });
@@ -171,7 +174,10 @@ function enterLeaving() {
     return;
   }
 
-  log.info("HomeState: leaving (гасим весь свет включая коридор, задержка " + (LEAVING_DELAY_MS / 1000) + " с)");
+  var prevMode = currentMode;
+  store["pre_leaving_mode"] = prevMode;
+
+  log.info("HomeState: leaving из " + prevMode + " (гасим весь свет включая коридор, задержка " + (LEAVING_DELAY_MS / 1000) + " с)");
   cancelLeavingTimer();
   persistMode("leaving");
   setSecurityState("arming");
@@ -194,6 +200,9 @@ function enterAway() {
     return;
   }
 
+  var fromNight = prevMode === "night" || (prevMode === "leaving" && String(store["pre_leaving_mode"] || "") === "night");
+  store["pre_leaving_mode"] = "";
+
   log.info("HomeState: away (охрана вкл, весь свет и NewYear выкл, полы off со снимком, приточка по CO2)");
   cancelLeavingTimer();
   persistMode("away");
@@ -204,8 +213,31 @@ function enterAway() {
   if (prevMode !== "leaving") {
     sablabBuzzer.play("arm", BUZZER_VOLUME);
   }
-  sablabClimate.snapshotAndTurnOff();
+  sablabClimate.snapshotAndTurnOff(fromNight);
   sablabVent.startAwayPolicy();
+}
+
+function enterNight() {
+  var prevMode = currentMode;
+  if (prevMode === "night") {
+    return;
+  }
+
+  var wasLeavingFromNight = prevMode === "leaving" && String(store["pre_leaving_mode"] || "") === "night";
+  store["pre_leaving_mode"] = "";
+
+  log.info("HomeState: night из " + prevMode + " (выключаем тёплый пол в ванной и коридоре, стену в ванной оставляем)");
+  cancelLeavingTimer();
+  persistMode("night");
+  setSecurityState("disarmed");
+
+  if (prevMode === "away") {
+    sablabVent.stopAwayPolicy();
+    sablabClimate.transitionAwayToNight();
+    sablabVent.restoreHomeState();
+  } else if (!wasLeavingFromNight) {
+    sablabClimate.snapshotNightAndTurnOffFloors();
+  }
 }
 
 function enterHome() {
@@ -214,16 +246,27 @@ function enterHome() {
     return;
   }
 
+  var wasLeavingFromNight = prevMode === "leaving" && String(store["pre_leaving_mode"] || "") === "night";
+  store["pre_leaving_mode"] = "";
+
   log.info("HomeState: home (из " + prevMode + ", охрана снята)");
   cancelLeavingTimer();
   persistMode("home");
   setSecurityState("disarmed");
-  sablabBuzzer.play("disarm", BUZZER_VOLUME);
 
   if (prevMode === "away") {
+    sablabBuzzer.play("disarm", BUZZER_VOLUME);
     sablabVent.stopAwayPolicy();
     sablabClimate.restoreFromSnapshot();
     sablabVent.restoreHomeState();
+  } else if (prevMode === "leaving") {
+    sablabBuzzer.play("disarm", BUZZER_VOLUME);
+    if (wasLeavingFromNight) {
+      sablabClimate.restoreNightFloors();
+    }
+  } else if (prevMode === "night") {
+    // Тихий выход из ночного режима — без зуммера, возвращаем тёплые полы по снимку
+    sablabClimate.restoreNightFloors();
   }
 }
 
@@ -244,6 +287,8 @@ defineRule("HomeState_mode_changed", {
       enterLeaving();
     } else if (next === "away") {
       enterAway();
+    } else if (next === "night") {
+      enterNight();
     } else if (next === "home") {
       enterHome();
     }
@@ -263,12 +308,38 @@ defineRule("Security_state_changed", {
     if (next === currentSecurity) {
       return;
     }
-    if (next === "disarmed" && currentMode !== "home") {
+    if (next === "disarmed" && (currentMode === "away" || currentMode === "leaving")) {
       // Снятие охраны переводит дом обратно в home
       enterHome();
       return;
     }
     setSecurityState(next);
+  }
+});
+
+// Автоматическое расписание ночного режима: 00:00 -> night, 07:00 -> home.
+// Если пользователь вручную выключил night в 00:30, до следующей полуночи правило не вмешивается.
+defineRule("HomeState_night_start_cron", {
+  when: cron("0 0 0 * * *"),
+  then: function () {
+    if (!isReady()) return;
+    if (currentMode === "home") {
+      log.info("HomeState: расписание 00:00 -> night");
+      enterNight();
+    } else {
+      log.info("HomeState: расписание 00:00 пропущено (текущий режим " + currentMode + ")");
+    }
+  }
+});
+
+defineRule("HomeState_night_end_cron", {
+  when: cron("0 0 7 * * *"),
+  then: function () {
+    if (!isReady()) return;
+    if (currentMode === "night") {
+      log.info("HomeState: расписание 07:00 -> home");
+      enterHome();
+    }
   }
 });
 

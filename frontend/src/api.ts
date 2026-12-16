@@ -393,6 +393,18 @@ export function moveShoppingItem(id: number, category: ShoppingCategory): Promis
   })
 }
 
+export function updateShoppingItem(
+  id: number,
+  title: string,
+  quantity: string,
+): Promise<ShoppingItem> {
+  return requestJson<ShoppingItem>(`/api/v1/shopping/items/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, quantity }),
+  })
+}
+
 export async function deleteShoppingItem(id: number): Promise<void> {
   await requestJson<void>(`/api/v1/shopping/items/${id}`, { method: 'DELETE' })
 }
@@ -466,6 +478,14 @@ export function createNote(
   })
 }
 
+export function updateNote(id: number, title: string, rawText: string): Promise<IdeaNote> {
+  return requestJson<IdeaNote>(`/api/v1/notes/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, rawText }),
+  })
+}
+
 export function updateNoteStatus(
   id: number,
   status: 'inbox' | 'processed' | 'archived',
@@ -510,6 +530,23 @@ export function createTask(
       createdByUserId,
       source: 'panel',
       dueDate: dueDate || null,
+    }),
+  })
+}
+
+export function updateTask(
+  id: number,
+  title: string,
+  dueDate?: string | null,
+  updateDueDate = false,
+): Promise<HouseholdTask> {
+  return requestJson<HouseholdTask>(`/api/v1/tasks/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title,
+      dueDate: updateDueDate ? dueDate || null : undefined,
+      updateDueDate,
     }),
   })
 }

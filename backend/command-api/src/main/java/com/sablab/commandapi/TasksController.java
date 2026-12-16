@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,6 +37,8 @@ public class TasksController {
   public record ToggleTaskRequest(Boolean done) {}
 
   public record UpdateDueDateRequest(String dueDate) {}
+
+  public record UpdateTaskRequest(String title, String dueDate, Boolean updateDueDate) {}
 
   @GetMapping
   public List<TasksService.HouseholdTask> list(@RequestParam(defaultValue = "100") int limit) {
@@ -66,6 +69,16 @@ public class TasksController {
   public TasksService.HouseholdTask toggle(
       @PathVariable long id, @RequestBody(required = false) ToggleTaskRequest body) {
     return tasks.toggle(id, body == null ? null : body.done());
+  }
+
+  @PatchMapping("/{id}")
+  public TasksService.HouseholdTask update(
+      @PathVariable long id, @RequestBody UpdateTaskRequest body) {
+    if (body == null) {
+      throw new IllegalArgumentException("Request body required");
+    }
+    boolean changeDueDate = Boolean.TRUE.equals(body.updateDueDate()) || body.dueDate() != null;
+    return tasks.update(id, body.title(), TasksService.parseDueDate(body.dueDate()), changeDueDate);
   }
 
   @PostMapping("/{id}/due-date")

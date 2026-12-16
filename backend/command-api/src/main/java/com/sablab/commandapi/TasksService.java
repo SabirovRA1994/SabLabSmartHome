@@ -133,6 +133,37 @@ public class TasksService {
   }
 
   @Transactional
+  public HouseholdTask update(long id, String title, LocalDate dueDate, boolean updateDueDate) {
+    HouseholdTask existing = getById(id);
+    String nextTitle = existing.title();
+    if (title != null) {
+      String cleanTitle = title.trim();
+      if (cleanTitle.isEmpty()) {
+        throw new IllegalArgumentException("Task title must not be blank");
+      }
+      if (cleanTitle.length() > 300) {
+        cleanTitle = cleanTitle.substring(0, 300);
+      }
+      nextTitle = cleanTitle;
+    }
+    if (updateDueDate) {
+      if (dueDate != null) {
+        jdbc.update(
+            "UPDATE household_tasks SET title = ?, due_date = ? WHERE id = ?",
+            nextTitle,
+            Date.valueOf(dueDate),
+            id);
+      } else {
+        jdbc.update(
+            "UPDATE household_tasks SET title = ?, due_date = NULL WHERE id = ?", nextTitle, id);
+      }
+    } else {
+      jdbc.update("UPDATE household_tasks SET title = ? WHERE id = ?", nextTitle, id);
+    }
+    return getById(id);
+  }
+
+  @Transactional
   public HouseholdTask updateDueDate(long id, LocalDate dueDate) {
     getById(id);
     if (dueDate != null) {
