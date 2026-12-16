@@ -90,6 +90,22 @@ _LIGHT_ALIASES: dict[str, str] = {
     "везде": "all",
 }
 _TRASH_WORD_RE = re.compile(r"\bмусор\w*", re.IGNORECASE)
+_ATTENTION_HINT_RE = re.compile(
+    r"(?:"
+    r"\bлюстр\w*|\bсветильник\w*|\bторшер\w*|\bбра\b|\bспот\w*|\bлампочк\w*|\bламп[ауеы]\b"
+    r"|\bмебел\w*|\bкроват\w*|\bдиван\w*|\bшкаф\w*|\bстол\b|\bстул\w*|\bкресл\w*|\bматрас\w*|\bтумб\w*|\bкомод\w*|\bполк[ауи]\b|\bстеллаж\w*|\bвешалк\w*"
+    r"|\bсолонк\w*|\bперечниц\w*|\bсковород\w*|\bкастрюл\w*|\bсервиз\w*|\bтарелк\w*|\bбокал\w*|\bкружк\w*|\bчайник\w*|\bкофеварк\w*|\bкофемашин\w*|\bблендер\w*|\bмиксер\w*|\bтостер\w*"
+    r"|\bпылесос\w*|\bтелевизор\w*|\bмонитор\w*|\bноутбук\w*|\bпланшет\w*|\bсмартфон\w*|\bнаушник\w*|\bколонк\w*|\bроутер\w*|\bрегистратор\w*|\bкамер\w*"
+    r"|\bприточк\w*|\bобогревател\w*|\bувлажнител\w*|\bкондиционер\w*|\bтермоголовк\w*|\bдатчик\w*"
+    r"|\bсмесител\w*|\bунитаз\w*|\bраковин\w*|\bсантехник\w*|\bзеркал\w*|\bштор[ауы]\b|\bкарниз\w*|\bков[её]р\w*"
+    r"|\bдрел\w*|\bшурупов[её]рт\w*|\bперфоратор\w*|\bинструмент\w*|\bшин[ауы]\b"
+    r")",
+    re.IGNORECASE,
+)
+_GROCERY_CONSUMABLE_RE = re.compile(
+    r"\b(?:губк\w*|средств\w*|таблетк\w*|порош\w*|гель\w*|салфетк\w*|пакет\w*|фольг\w*|пергамент\w*|бумаг\w*|тряпк\w*|моющее|жидкост\w*)\b",
+    re.IGNORECASE,
+)
 _DATE_CUE_RE = re.compile(
     r"(?:"
     r"\b(?:сегодня|завтра|послезавтра)\b"
@@ -118,9 +134,9 @@ SYSTEM_PROMPT = """Ты — домашний роутер SabLab. Верни Т�
 
 Типы действий:
 1) {"type":"add_shopping","items":[{"title":"...","quantity":"","category":"groceries|clothes|attention"}]}
-- groceries: продукты, напитки, химия и хозтовары для дома (молоко, губки, порошок, фильтры).
-- clothes: одежда, обувь (куртка, ботинки).
-- attention: крупное/требующее выбора (техника, регистратор, шины, мебель).
+- groceries: ТОЛЬКО регулярные расходники из супермаркета — еда, напитки, бытовая химия, губки, салфетки, пакеты, туалетная бумага, средства гигиены.
+- clothes: одежда, обувь, аксессуары (куртка, ботинки, шапка, носки).
+- attention: ВСЁ, что нужно выбирать/искать не в продуктовом — техника, электроника, свет/люстры/светильники, мебель, посуда и кухонные аксессуары (солонка, перечница, сковорода), декор/шторы, ремонт/инструменты/сантехника, автотовары.
 2) {"type":"add_task","tasks":[{"title":"...","due_date":"YYYY-MM-DD"|null}]} — дело, задача или событие в календарь. Сохраняй исходный смысл и важные детали (время, место, паспорт); НЕ додумывай глаголы вроде «забронировать» или «купить», если их не было (билет/поезд/запись — это уже факт). Заполняй due_date ТОЛЬКО если в сообщении явно названа дата («сегодня», «завтра», «15 мая», «в пятницу», «27.12»); иначе СТРОГО null (никогда не подставляй сегодняшнюю дату по умолчанию).
 3) {"type":"set_trash","needed":true|false,"note":""} — ТОЛЬКО про вынос мусора (если явно упомянуто слово «мусор»).
 4) {"type":"save_note","title":"...","text":"...","tags":["..."]} — идея или заметка.
@@ -156,15 +172,22 @@ def _extract_json_object(content: str) -> dict[str, Any] | None:
         return None
 
 
-def _normalize_category(raw: Any) -> str:
+def _normalize_category(raw: Any, title: str = "") -> str:
     val = str(raw or "").strip().lower()
     if val in VALID_CATEGORIES:
-        return val
-    if val.startswith("одеж") or val in {"clothing", "wear"}:
-        return "clothes"
-    if val.startswith("вниман") or val in {"important", "major", "later"}:
+        cat = val
+    elif val.startswith("одеж") or val in {"clothing", "wear"}:
+        cat = "clothes"
+    elif val.startswith("вниман") or val in {"important", "major", "later"}:
+        cat = "attention"
+    else:
+        cat = "groceries"
+
+    # Guardrail for 3B models: promote clear non-supermarket goods (lights, cookware, furniture, tech)
+    # out of groceries unless the title clearly describes a supermarket consumable (e.g. "губки для посуды").
+    if cat == "groceries" and title and _ATTENTION_HINT_RE.search(title) and not _GROCERY_CONSUMABLE_RE.search(title):
         return "attention"
-    return "groceries"
+    return cat
 
 
 def _normalize_due_date(raw: Any) -> str | None:
@@ -237,7 +260,7 @@ def validate_actions(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
                     continue
                 title = title[0].upper() + title[1:]
                 qty = str(item.get("quantity") or "").strip()[:64]
-                cat = _normalize_category(item.get("category"))
+                cat = _normalize_category(item.get("category"), title)
                 items.append({"title": title[:200], "quantity": qty, "category": cat})
             if items:
                 result.append({"type": "add_shopping", "items": items})
