@@ -135,6 +135,34 @@ class AiRouterValidationTests(unittest.TestCase):
         self.assertIsNone(actions[1]["speed"])  # 99 is out of 1..7 bounds -> rejected
         self.assertEqual(actions[1]["temperature"], 21)
 
+    def test_promotes_non_supermarket_items_from_groceries_to_attention(self) -> None:
+        actions = validate_actions(
+            {
+                "actions": [
+                    {
+                        "type": "add_shopping",
+                        "items": [
+                            {"title": "Люстра в ванную", "quantity": "", "category": "groceries"},
+                            {"title": "Солонка/перечница", "quantity": "", "category": "groceries"},
+                            {"title": "Сковорода 26 см", "quantity": "", "category": "groceries"},
+                            {"title": "Соль", "quantity": "", "category": "groceries"},
+                            {"title": "Черный чай", "quantity": "", "category": "groceries"},
+                            {"title": "Губки для посуды", "quantity": "", "category": "groceries"},
+                            {"title": "Средство для зеркал", "quantity": "", "category": "groceries"},
+                        ],
+                    }
+                ]
+            }
+        )
+        cats = {item["title"]: item["category"] for item in actions[0]["items"]}
+        self.assertEqual(cats["Люстра в ванную"], "attention")
+        self.assertEqual(cats["Солонка/перечница"], "attention")
+        self.assertEqual(cats["Сковорода 26 см"], "attention")
+        self.assertEqual(cats["Соль"], "groceries")
+        self.assertEqual(cats["Черный чай"], "groceries")
+        self.assertEqual(cats["Губки для посуды"], "groceries")
+        self.assertEqual(cats["Средство для зеркал"], "groceries")
+
     def test_enforces_strict_topic_pinning(self) -> None:
         misrouted_shopping = [
             {"type": "add_shopping", "items": [{"title": "Вытяжка на кухне", "quantity": "", "category": "attention"}]}
