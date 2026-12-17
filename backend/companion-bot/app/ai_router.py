@@ -106,6 +106,42 @@ _GROCERY_CONSUMABLE_RE = re.compile(
     r"\b(?:губк\w*|средств\w*|таблетк\w*|порош\w*|гель\w*|салфетк\w*|пакет\w*|фольг\w*|пергамент\w*|бумаг\w*|тряпк\w*|моющее|жидкост\w*)\b",
     re.IGNORECASE,
 )
+_WHISPER_HALLUCINATION_RE = re.compile(
+    r"(?:"
+    r"\bсубтитр\w*"
+    r"|\bdimatorzok\b"
+    r"|\bредактор\s+субтитр\w*"
+    r"|\bкорректор\s+[а-я]\."
+    r"|\bа\.?\s*семкин\w*|\bа\.?\s*егоров\w*"
+    r"|\bпродолжение\s+следует\b"
+    r"|\bспасибо\s+за\s+просмотр\b"
+    r"|\bподписыва\w*\s+на\s+канал\b"
+    r"|\bставь\w*\s+лайк\w*\b"
+    r"|\bдо\s+новых\s+встреч\b"
+    r"|\bthank\s+you\s+for\s+watching\b"
+    r"|^\s*(?:\[[^\]]*\]|\([^)]*\)|музыка|аплодисменты|тишина|смех)\s*[.!?…]*\s*$"
+    r")",
+    re.IGNORECASE,
+)
+_CHITCHAT_ACK_RE = re.compile(
+    r"^(?:"
+    r"ок+|окей|оке|океюшки|ok+|okay|ага+|угу+|да+|нет|неа|не\s+надо|не\s+нужно"
+    r"|спс|спасибо(?:\s+большое)?|благодарю|понял[аи]?|понятно|ясно|хорошо|ладно"
+    r"|супер|отлично|класс|круто|норм|нормально|договорились|принял[аи]?"
+    r"|купил[аи]?|взял[аи]?|готово|сделал[аи]?|есть|уже\s+есть|ок\s+спс"
+    r")$",
+    re.IGNORECASE,
+)
+_WORD_TOKEN_RE = re.compile(r"[a-zа-яё0-9]+", re.IGNORECASE)
+_GROUNDING_STOPWORDS = frozenset(
+    {
+        "на", "из", "по", "до", "за", "от", "для", "под", "над", "без", "про", "при",
+        "или", "не", "ну", "же", "бы", "во", "со", "ко", "об", "да", "но", "тут", "там",
+        "шт", "кг", "гр", "мл", "уп", "пачка", "пачки", "пачек", "упаковка", "упаковки",
+        "банка", "банки", "бутылка", "бутылки", "купи", "купить", "надо", "нужно",
+        "добавь", "добавить", "возьми", "взять",
+    }
+)
 _DATE_CUE_RE = re.compile(
     r"(?:"
     r"\b(?:сегодня|завтра|послезавтра)\b"
@@ -144,7 +180,7 @@ SYSTEM_PROMPT = """Ты — домашний роутер SabLab. Верни Т�
 6) {"type":"control_light","targets":["kitchen"|"kitchen-rz"|"corridor"|"bedroom"|"bedroom-sconce"|"bathroom"|"bathroom-mirror"|"kids"|"living"|"new-year"|"all"],"on":true|false} — свет по комнатам (kitchen=кухня, kitchen-rz=рабочая зона кухни, corridor=коридор, bedroom=спальня, bedroom-sconce=бра в спальне, bathroom=ванная, bathroom-mirror=зеркало в ванной, kids=детская, living=гостиная, all=весь свет) и режим «Новый год» (new-year=новый год/гирлянды/ёлка).
 
 Правила топиков:
-- shopping -> ТОЛЬКО add_shopping.
+- shopping -> ТОЛЬКО add_shopping и ТОЛЬКО товары, явно названные в сообщении (НЕ выдумывай товары из примеров); на короткие реплики («ок», «спс», «ага», «поняла») верни {"actions":[]}.
 - tasks -> ТОЛЬКО add_task (или set_trash, если явно сказано про мусор).
 - ideas -> ТОЛЬКО save_note.
 - general -> сам выбери действие; на обычную переписку верни {"actions":[]}.
@@ -621,6 +657,81 @@ def _normalize_task_dates(
     return sanitized
 
 
+def is_whisper_hallucination(raw_text: str) -> bool:
+    text = (raw_text or "").strip()
+    if not text:
+        return True
+    if not _WORD_TOKEN_RE.search(text):
+        return True
+    if len(text) <= 140 and _WHISPER_HALLUCINATION_RE.search(text):
+        return True
+    return False
+
+
+def is_chitchat_ack(raw_text: str) -> bool:
+    tokens = _WORD_TOKEN_RE.findall((raw_text or "").lower().replace("ё", "е"))
+    if not tokens:
+        return True
+    if len(tokens) > 3:
+        return False
+    normalized = " ".join(tokens)
+    return bool(_CHITCHAT_ACK_RE.match(normalized))
+
+
+def _grounding_tokens(text: str) -> list[str]:
+    norm = (text or "").lower().replace("ё", "е").replace("й", "и")
+    return [
+        t
+        for t in _WORD_TOKEN_RE.findall(norm)
+        if len(t) >= 2 and not t.isdigit() and t not in _GROUNDING_STOPWORDS
+    ]
+
+
+def _is_item_grounded_in_text(title: str, raw_text: str) -> bool:
+    raw_tokens = _grounding_tokens(raw_text)
+    title_tokens = _grounding_tokens(title)
+    if not raw_tokens or not title_tokens:
+        return False
+    for t in title_tokens:
+        stem_len = len(t) if len(t) <= 3 else (3 if len(t) == 4 else 4)
+        stem = t[:stem_len]
+        for r in raw_tokens:
+            if len(t) <= 3:
+                if r == t or (len(r) >= 3 and r.startswith(t)):
+                    return True
+            else:
+                if r.startswith(stem) or (len(r) >= 3 and t.startswith(r[: min(len(r), 4)])):
+                    return True
+    return False
+
+
+def _filter_grounded_shopping(
+    actions: list[dict[str, Any]], raw_text: str
+) -> list[dict[str, Any]]:
+    filtered: list[dict[str, Any]] = []
+    for action in actions:
+        if action.get("type") != "add_shopping":
+            filtered.append(action)
+            continue
+        kept: list[dict[str, str]] = []
+        dropped: list[str] = []
+        for item in action.get("items") or []:
+            title = str(item.get("title") or "").strip()
+            if title and _is_item_grounded_in_text(title, raw_text):
+                kept.append(item)
+            elif title:
+                dropped.append(title)
+        if dropped:
+            LOG.warning(
+                "Dropped ungrounded LLM shopping items %s for raw text %r",
+                dropped,
+                raw_text[:80],
+            )
+        if kept:
+            filtered.append({**action, "items": kept})
+    return filtered
+
+
 def enforce_topic_actions(
     actions: list[dict[str, Any]],
     topic_hint: str,
@@ -635,6 +746,9 @@ def enforce_topic_actions(
     """
     hint = (topic_hint or "general").strip().lower()
     clean_text = (raw_text or "").strip()
+    if is_chitchat_ack(clean_text) and hint in {"shopping", "general"}:
+        return []
+    actions = _filter_grounded_shopping(actions, clean_text)
     actions = _normalize_task_dates(actions, clean_text)
 
     if hint == "shopping":
@@ -699,13 +813,17 @@ class AiRouter:
             else "audio/ogg"
         )
         files = {"file": (filename, audio_bytes, mime)}
-        data = {"model": self._settings.stt_model, "language": "ru"}
+        data = {"model": self._settings.stt_model, "language": "ru", "vad_filter": "true"}
         try:
             res = await self._client.post(url, headers=headers, files=files, data=data)
             res.raise_for_status()
             body = res.json()
             text = str(body.get("text") or "").strip()
-            return text or None
+            if not text or is_whisper_hallucination(text):
+                if text:
+                    LOG.info("Filtered Whisper silence hallucination: %r", text[:100])
+                return None
+            return text
         except Exception as exc:
             LOG.warning("STT transcription failed (%s): %s", url, exc)
             return None

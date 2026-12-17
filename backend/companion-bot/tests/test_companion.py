@@ -14,6 +14,8 @@ from app.ai_router import (
     enforce_topic_actions,
     extract_due_date,
     has_explicit_date_cue,
+    is_chitchat_ack,
+    is_whisper_hallucination,
     parse_task_entries,
     validate_actions,
 )
@@ -162,6 +164,58 @@ class AiRouterValidationTests(unittest.TestCase):
         self.assertEqual(cats["Черный чай"], "groceries")
         self.assertEqual(cats["Губки для посуды"], "groceries")
         self.assertEqual(cats["Средство для зеркал"], "groceries")
+
+    def test_filters_whisper_hallucinations_chitchat_and_ungrounded_shopping(self) -> None:
+        for fake in (
+            "",
+            "...",
+            "Субтитры",
+            "Субтитры создавал DimaTorzok",
+            "Редактор субтитров А.Семкин",
+            "Продолжение следует...",
+            "Спасибо за просмотр!",
+            "[музыка]",
+        ):
+            self.assertTrue(is_whisper_hallucination(fake), fake)
+
+        for real in ("Купи молоко", "Выключи свет на кухне", "Поезд 27.12"):
+            self.assertFalse(is_whisper_hallucination(real), real)
+
+        for ack in ("ок", "окей", "ага", "спс!", "Спасибо", "поняла", "👍", "+"):
+            self.assertTrue(is_chitchat_ack(ack), ack)
+
+        for shop in ("хлеб", "сыр", "чай", "молоко 2л", "люстра в ванную"):
+            self.assertFalse(is_chitchat_ack(shop), shop)
+
+        # Hallucinated prompt examples from a 4-char ack MUST be completely dropped
+        hallucinated_clothes = [
+            {
+                "type": "add_shopping",
+                "items": [
+                    {"title": "Салфетки", "quantity": "1 пачка", "category": "clothes"},
+                    {"title": "Губки", "quantity": "1 пачка", "category": "clothes"},
+                    {"title": "Туалетная бумага", "quantity": "1 упаковка", "category": "clothes"},
+                    {"title": "Бытовая химия", "quantity": "1 упаковка", "category": "clothes"},
+                ],
+            }
+        ]
+        self.assertEqual(enforce_topic_actions(hallucinated_clothes, "shopping", "окей"), [])
+        self.assertEqual(enforce_topic_actions(hallucinated_clothes, "shopping", "тест"), [])
+
+        # Grounded items survive, while extra hallucinated items in the same list are dropped
+        mixed = [
+            {
+                "type": "add_shopping",
+                "items": [
+                    {"title": "Молоко", "quantity": "2 л", "category": "groceries"},
+                    {"title": "Яйца", "quantity": "", "category": "groceries"},
+                    {"title": "Туалетная бумага", "quantity": "", "category": "groceries"},
+                ],
+            }
+        ]
+        kept = enforce_topic_actions(mixed, "shopping", "купи молочка 2 л и яиц")
+        self.assertEqual(len(kept), 1)
+        self.assertEqual([i["title"] for i in kept[0]["items"]], ["Молоко", "Яйца"])
 
     def test_enforces_strict_topic_pinning(self) -> None:
         misrouted_shopping = [

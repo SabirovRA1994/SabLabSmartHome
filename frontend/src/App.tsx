@@ -440,6 +440,7 @@ function App() {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const wavRecorderRef = useRef<WavRecorderHandle | null>(null)
   const mediaStreamRef = useRef<MediaStream | null>(null)
+  const voiceMeterStopRef = useRef<(() => number) | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
   const voiceCancelledRef = useRef(false)
   const [apiOk, setApiOk] = useState(true)
@@ -1112,7 +1113,52 @@ function App() {
     }
   }
 
+  function startVoicePeakMeter(stream: MediaStream): () => number {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) {
+        return () => 1
+      }
+      const ctx = new AudioCtx()
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 512
+      source.connect(analyser)
+      const buf = new Uint8Array(analyser.fftSize)
+      let maxPeak = 0
+      const sample = () => {
+        analyser.getByteTimeDomainData(buf)
+        for (let i = 0; i < buf.length; i += 1) {
+          const amp = Math.abs(buf[i] - 128) / 128
+          if (amp > maxPeak) {
+            maxPeak = amp
+          }
+        }
+      }
+      const timer = window.setInterval(sample, 80)
+      return () => {
+        sample()
+        window.clearInterval(timer)
+        try {
+          source.disconnect()
+        } catch {
+          // ignore
+        }
+        void ctx.close().catch(() => {})
+        return maxPeak
+      }
+    } catch {
+      return () => 1
+    }
+  }
+
   function cleanupVoiceStream() {
+    if (voiceMeterStopRef.current) {
+      voiceMeterStopRef.current()
+      voiceMeterStopRef.current = null
+    }
     if (wavRecorderRef.current) {
       wavRecorderRef.current.cancel()
       wavRecorderRef.current = null
@@ -1188,6 +1234,8 @@ function App() {
     const wavRec = wavRecorderRef.current
     if (wavRec) {
       wavRecorderRef.current = null
+      const peak = voiceMeterStopRef.current ? voiceMeterStopRef.current() : 1
+      voiceMeterStopRef.current = null
       const blob = cancel ? new Blob([], { type: 'audio/wav' }) : wavRec.stop()
       if (cancel) {
         wavRec.cancel()
@@ -1195,6 +1243,11 @@ function App() {
       cleanupVoiceStream()
       if (cancel) {
         setVoicePhase('idle')
+        return
+      }
+      if (peak < 0.008) {
+        setVoicePhase('idle')
+        setToast('Микрофон молчит — проверьте, включён ли он')
         return
       }
       submitVoiceBlob(blob, 'wav')
@@ -1239,6 +1292,7 @@ function App() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       mediaStreamRef.current = stream
+      voiceMeterStopRef.current = startVoicePeakMeter(stream)
       voiceCancelledRef.current = false
 
       if (typeof MediaRecorder === 'undefined') {
@@ -1266,11 +1320,18 @@ function App() {
       }
       recorder.onstop = () => {
         const cancelled = voiceCancelledRef.current
+        const peak = voiceMeterStopRef.current ? voiceMeterStopRef.current() : 1
+        voiceMeterStopRef.current = null
         const mime = recorder.mimeType || pickedMime || 'audio/webm'
         const blob = new Blob(audioChunksRef.current, { type: mime })
         cleanupVoiceStream()
         if (cancelled || blob.size === 0) {
           setVoicePhase('idle')
+          return
+        }
+        if (peak < 0.008) {
+          setVoicePhase('idle')
+          setToast('Микрофон молчит — проверьте, включён ли он')
           return
         }
         const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm'
