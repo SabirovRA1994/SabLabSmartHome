@@ -16,7 +16,7 @@ from aiogram.types import (
     ReactionTypeEmoji,
 )
 
-from app.ai_router import AiRouter, parse_task_entries
+from app.ai_router import AiRouter, is_chitchat_ack, parse_task_entries
 from app.api_client import CommandApiClient
 from app.config import Settings
 from app.executor import execute_actions
@@ -585,6 +585,9 @@ def build_router(
 
         # 2) Shopping topic: strictly shopping (LLM categorizes, fallback to deterministic parser)
         if hint == "shopping":
+            if is_chitchat_ack(text):
+                LOG.info("Ignored chitchat ack in shopping topic: text_len=%d", len(text))
+                return
             if ai.llm_enabled:
                 actions = await ai.route_text(text, topic_hint="shopping")
                 if actions:
