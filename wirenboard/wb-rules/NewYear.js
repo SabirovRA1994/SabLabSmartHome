@@ -7,7 +7,8 @@
 //   3) Гирлянда №2        — Tasmota HTTP http://192.168.1.62/ (если в сети)
 //
 // Поведение:
-//   - При включении проигрывает на зуммере WB мелодию jingle_bells (громкость 15%).
+//   - При включении проигрывает на зуммере WB мелодию jingle_bells (громкость 15%),
+//     кроме режима дома «Ночь» (HomeState/mode === "night") — ночью включается тихо.
 //   - При переходе дома в away (HomeState.js) автоматически выключается.
 //
 // Виртуальное устройство MQTT:
@@ -85,10 +86,22 @@ function setZigbeePlug(on) {
   log.info("NewYear: " + ZIGBEE_PLUG + " -> " + state);
 }
 
+function isNightMode() {
+  try {
+    return String(dev["HomeState/mode"] || "").trim().toLowerCase() === "night";
+  } catch (e) {
+    return false;
+  }
+}
+
 function applyNewYear(on) {
   log.info("NewYear: " + (on ? "включаем" : "выключаем") + " ёлку и гирлянды");
   if (on) {
-    sablabBuzzer.play("jingle_bells", BUZZER_VOLUME);
+    if (isNightMode()) {
+      log.info("NewYear: режим Ночь — зуммер пропущен");
+    } else {
+      sablabBuzzer.play("jingle_bells", BUZZER_VOLUME);
+    }
   }
   setZigbeePlug(on);
   TASMOTA_HOSTS.forEach(function (item) {
