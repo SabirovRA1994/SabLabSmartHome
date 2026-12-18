@@ -251,6 +251,6 @@ flowchart LR
 | [`BuzzerTest.js`](wirenboard/wb-rules/BuzzerTest.js) | `/etc/wb-rules/` | Тест | `sablab-buzzer` | Кнопки проверки 20 мелодий зуммера WB (`BuzzerTest`) |
 | [`Info.js`](wirenboard/wb-rules/Info.js) | `/etc/wb-rules/` | Справка | — | Только комментарии |
 | [`sablab-lights.js`](wirenboard/wb-rules-modules/sablab-lights.js) | `/etc/wb-rules-modules/` | Модуль | — | Список 9 ламп и `turnOffAllExcept()` |
-| [`sablab-climate.js`](wirenboard/wb-rules-modules/sablab-climate.js) | `/etc/wb-rules-modules/` | Модуль | `PersistentStorage` | 3 контура тёплых полов (снимок / выкл / восстановление) |
+| [`sablab-climate.js`](wirenboard/wb-rules-modules/sablab-climate.js) | `/etc/wb-rules-modules/` | Модуль | `PersistentStorage` | 3 контура тёплых полов (снимок / выкл / восстановление с паузой 2 с и до 3 повторов) |
 | [`sablab-ventilation.js`](wirenboard/wb-rules-modules/sablab-ventilation.js) | `/etc/wb-rules-modules/` | Модуль | `PersistentStorage`, CO₂ MSW | 2 приточки ASP-100 (снимок, экономия `away`, автоскорость) |
 | [`sablab-buzzer.js`](wirenboard/wb-rules-modules/sablab-buzzer.js) | `/etc/wb-rules-modules/` | Модуль | — | Плеер 20 коротких мелодий встроенного зуммера WB |
