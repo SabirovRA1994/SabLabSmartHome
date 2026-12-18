@@ -174,7 +174,8 @@ class CrossingPredictorTests(unittest.TestCase):
         rendered = format_forecast_html(
             cfg, "work", 0, fc, ScheduleResult(trains=trains, fetched_at=datetime(2026, 12, 18, 4, 5, tzinfo=MSK))
         )
-        self.assertIn("задержки РЖД не учтены", rendered)
+        self.assertIn("Данные предоставлены сервисом", rendered)
+        self.assertNotIn("задержки РЖД", rendered)
         self.assertNotIn("грузов", rendered.lower())
 
 
