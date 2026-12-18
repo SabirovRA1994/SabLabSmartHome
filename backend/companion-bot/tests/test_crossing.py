@@ -174,7 +174,8 @@ class CrossingPredictorTests(unittest.TestCase):
         rendered = format_forecast_html(
             cfg, "work", 0, fc, ScheduleResult(trains=trains, fetched_at=datetime(2026, 12, 18, 4, 5, tzinfo=MSK))
         )
-        self.assertIn("задержки РЖД не учтены", rendered)
+        self.assertIn("Данные предоставлены сервисом", rendered)
+        self.assertNotIn("задержки РЖД", rendered)
         self.assertNotIn("грузов", rendered.lower())
 
 
@@ -245,6 +246,21 @@ class CrossingNavLinksAndKeyboardsTests(unittest.TestCase):
         self.assertFalse(is_crossing_trigger("купить молоко"))
         self.assertEqual(_infer_direction("Выборг — Санкт-Петербург (Финляндский вокзал)"), "to_city")
         self.assertEqual(_infer_direction("Санкт-Петербург (Финляндский вокзал) — Выборг"), "to_oblast")
+
+    def test_loads_non_secret_defaults_from_config_toml(self) -> None:
+        cfg = CrossingConfig.from_env()
+        self.assertEqual(cfg.timezone, "Europe/Moscow")
+        self.assertEqual(cfg.work_to_crossing_min, 3)
+        self.assertEqual(cfg.work_to_crossing_max, 10)
+        self.assertEqual(cfg.home_to_crossing_min, 10)
+        self.assertEqual(cfg.home_to_crossing_max, 17)
+        self.assertEqual(cfg.before_min, 5)
+        self.assertEqual(cfg.after_min, 8)
+        self.assertEqual(cfg.edge_margin_min, 3)
+        self.assertEqual(cfg.merge_gap_min, 2)
+        self.assertEqual(cfg.station_udelnaya, "s9603463")
+        self.assertEqual(cfg.station_finlyandsky, "s9602497")
+        self.assertEqual(cfg.station_vyborg, "s9603175")
 
 
 class CrossingCacheFallbackTests(unittest.TestCase):

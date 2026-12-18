@@ -1,0 +1,28 @@
+# Несекретная конфигурация SabLab Companion Bot (хранится в git).
+# Секреты, токены, Telegram ID и личные координаты остаются строго в .env.
+# Любой параметр ниже при необходимости можно переопределить через переменную окружения.
+
+[crossing]
+timezone = "Europe/Moscow"
+yandex_rasp_base_url = "https://api.rasp.yandex-net.ru/v3.0"
+include_nonstop_express = true
+finlyandsky_outbound_offset_min = 8
+finlyandsky_inbound_offset_min = 9
+http_timeout_sec = 15
+
+[crossing.travel_minutes]
+work_to_crossing_min = 3
+work_to_crossing_max = 10
+home_to_crossing_min = 10
+home_to_crossing_max = 17
+
+[crossing.windows]
+before_min = 5
+after_min = 8
+edge_margin_min = 3
+merge_gap_min = 2
+
+[crossing.stations]
+udelnaya = "s9603463"
+finlyandsky = "s9602497"
+vyborg = "s9603175"
