@@ -203,7 +203,8 @@ defineRule("Light_Hall_Main_Long", {
   }
 });
 
-// 2 клика: если стоит охрана/уход -> снять охрану (home); если дома/ночь -> выкл весь свет без охраны
+// 2 клика: если стоит охрана/уход -> снять охрану (home; при снятии away включает свет коридора K3);
+//          если дома/ночь -> выкл весь свет без охраны
 defineRule("Light_Hall_Main_Double", {
   whenChanged: "wb-mcm8_82/Input 5 Double Press Counter",
   then: function () {
@@ -211,8 +212,12 @@ defineRule("Light_Hall_Main_Double", {
     var mode = String(dev["HomeState/mode"] || "home");
     var sec = String(dev["Security/state"] || "disarmed");
     if (mode === "away" || mode === "leaving" || sec !== "disarmed") {
-      log.info("Hall Input 5 Double: HomeState -> home (снятие охраны)");
+      var wasAway = mode === "away" || sec === "armed_away";
+      log.info("Hall Input 5 Double: HomeState -> home (снятие охраны" + (wasAway ? " + свет коридора" : "") + ")");
       dev["HomeState/mode"] = "home";
+      if (wasAway) {
+        dev["wb-mr6cu_74/K3"] = true;
+      }
     } else {
       log.info("Hall Input 5 Double: дома/ночь -> выкл весь свет без охраны");
       turnOffAllExcept();

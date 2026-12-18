@@ -2082,7 +2082,7 @@ function HomePage({
               <span className="scene-btn-sub">
                 {homeMode === 'night'
                   ? 'Полы выкл · нажать — Home'
-                  : '00:00–07:00 · полы выкл'}
+                  : '00:00–06:30 · полы выкл'}
               </span>
             </span>
           </button>
