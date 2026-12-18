@@ -7,11 +7,20 @@ import signal
 from aiogram import Bot, Dispatcher
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
+from aiogram.types import BotCommand
 
 from app.ai_router import AiRouter
 from app.api_client import CommandApiClient
 from app.config import Settings
+from app.features.crossing.config import CrossingConfig
+from app.features.crossing.handlers import build_crossing_router
+from app.features.crossing.schedule_provider import (
+    CachedScheduleService,
+    SqliteScheduleCache,
+    YandexRaspProvider,
+)
 from app.handlers import (
+    _is_authorized,
     build_router,
     send_notification,
     send_trash_followup,
@@ -83,8 +92,30 @@ async def main() -> None:
     boards = PinnedBoardsManager(bot, settings, api)
     boards_holder.append(boards)
 
+    crossing_cfg = CrossingConfig.from_env(notes_export_dir=settings.notes_export_dir)
+    crossing_cache = SqliteScheduleCache(crossing_cfg.cache_db_path)
+    crossing_provider = YandexRaspProvider(crossing_cfg, crossing_cache)
+    crossing_service = CachedScheduleService(crossing_cfg, crossing_provider, crossing_cache)
+
     dp = Dispatcher()
+    dp.include_router(
+        build_crossing_router(settings, crossing_cfg, crossing_service, _is_authorized)
+    )
     dp.include_router(build_router(settings, api, ai, boards=boards))
+
+    try:
+        await bot.set_my_commands(
+            [
+                BotCommand(command="crossing", description="🚦 Переезд Удельная"),
+                BotCommand(command="list", description="🛒 Список покупок"),
+                BotCommand(command="trash", description="🗑 Статус мусора"),
+                BotCommand(command="pin", description="📌 Обновить закрепы"),
+                BotCommand(command="chatinfo", description="ℹ️ ID чата и топика"),
+                BotCommand(command="help", description="❓ Помощь"),
+            ]
+        )
+    except Exception as exc:
+        LOG.warning("Failed to register Telegram bot commands: %s", exc)
 
     loop = asyncio.get_running_loop()
     watcher = MqttTrashWatcher(
@@ -100,17 +131,21 @@ async def main() -> None:
     )
     watcher.start()
     pin_sync_task = asyncio.create_task(boards.run_periodic_sync(interval_sec=20))
+    crossing_refresh_task = asyncio.create_task(crossing_service.run_daily_refresh_loop())
 
     try:
         LOG.info("Starting SabLab Companion Bot (long polling)...")
         await dp.start_polling(bot)
     finally:
+        crossing_refresh_task.cancel()
         pin_sync_task.cancel()
-        try:
-            await pin_sync_task
-        except asyncio.CancelledError:
-            pass
+        for task in (crossing_refresh_task, pin_sync_task):
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         watcher.stop()
+        await crossing_service.close()
         await voice_runner.cleanup()
         await ai.close()
         await api.close()
