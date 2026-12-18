@@ -43,6 +43,13 @@ body {
 }
 
 button,
+a,
+summary {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button,
 summary {
   font: inherit;
   color: inherit;
@@ -3873,19 +3880,20 @@ button.tile:disabled {
   }
 }
 
-/* Home top grid: Status + Rooms (2 cols) alongside Today/Tomorrow Agenda (1 col) */
-.home-top-grid {
+/* Home grid: Desktop = Status+Rooms (2 cols) + Agenda (1 col) above full-width Climate; Mobile = Status+Rooms -> Climate -> Agenda */
+.home-layout {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-gap: 0.75rem;
-  gap: 0.75rem;
+  grid-gap: 0 0.75rem;
+  gap: 0 0.75rem;
   align-items: stretch;
-  margin-bottom: 1.8rem;
 }
 
 .home-top-main {
-  grid-column: span 2;
+  grid-column: 1 / span 2;
+  grid-row: 1;
   min-width: 0;
+  margin-bottom: 1.8rem;
 }
 
 .home-top-main > .block:last-child {
@@ -3905,12 +3913,20 @@ button.tile:disabled {
 }
 
 .home-top-agenda {
-  grid-column: span 1;
+  grid-column: 3;
+  grid-row: 1;
   min-width: 0;
+  margin-bottom: 1.8rem;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
   flex-direction: column;
+}
+
+.home-climate-block {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
 }
 
 .home-agenda-section {
@@ -4247,13 +4263,26 @@ button.tile:disabled {
 }
 
 @media (max-width: 920px) {
-  .home-top-grid {
+  .home-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .home-top-main,
+  .home-top-main {
+    grid-column: 1;
+    grid-row: 1;
+    margin-bottom: 1.4rem;
+  }
+
+  .home-climate-block {
+    grid-column: 1;
+    grid-row: 2;
+    margin-bottom: 1.4rem;
+  }
+
   .home-top-agenda {
-    grid-column: span 1;
+    grid-column: 1;
+    grid-row: 3;
+    margin-bottom: 0;
   }
 
   .home-agenda-body {
@@ -4816,4 +4845,171 @@ button.tile:disabled {
     width: 1rem;
     height: 1rem;
   }
+}
+
+/* ============================================================================
+   Touch Targets (Apple HIG >= 44x44px) & Native Tap Feedback (:active)
+   ============================================================================ */
+
+.climate-params-btn {
+  padding: 0.28rem 0.65rem;
+}
+
+.home-agenda-foot-btn {
+  padding: 0.34rem 0.72rem;
+}
+
+.climate-params-btn,
+.home-agenda-link,
+.home-agenda-foot-btn,
+.light-all-off,
+.companion-pill,
+.status-chip-btn,
+.actor-chip,
+.manual-link,
+.manual-link-btn,
+.task-action-btn,
+.shopping-del {
+  position: relative;
+}
+
+.climate-params-btn::after,
+.home-agenda-link::after,
+.home-agenda-foot-btn::after,
+.light-all-off::after,
+.companion-pill::after,
+.status-chip-btn::after,
+.actor-chip::after,
+.manual-link::after,
+.manual-link-btn::after,
+.task-action-btn::after,
+.shopping-del::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  height: 100%;
+  -webkit-transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%);
+}
+
+.lights-sheet-close,
+.modal-close,
+.calendar-nav-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.home-agenda-check,
+.shopping-check,
+.segmented button {
+  min-height: 44px;
+}
+
+.nav-icon {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Smooth tactile transitions on interactive surfaces */
+.scene-btn,
+.tile.room-card.vacuum-master,
+.light-master-main,
+.light-all-off,
+.light-chip,
+.climate-breezer-btn,
+.climate-trv-btn,
+.climate-side-tile,
+.climate-params-btn,
+.scene-item-card,
+.nav-icon,
+.home-agenda-link,
+.home-agenda-foot-btn,
+.home-agenda-check,
+.home-agenda-upcoming,
+.companion-btn,
+.companion-pill,
+.status-chip-btn,
+.segmented button,
+.actor-chip,
+.task-action-btn,
+.shopping-del,
+.shopping-check,
+.lights-sheet-close,
+.modal-close,
+.calendar-nav-btn,
+.history-row-btn,
+.manual-link-btn {
+  -webkit-transition:
+    -webkit-transform 90ms ease-out,
+    border-color 120ms ease-out,
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+  transition:
+    transform 90ms ease-out,
+    border-color 120ms ease-out,
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+/* Card / tile press feedback */
+.scene-btn:not(:disabled):active,
+.tile.room-card.vacuum-master:not(:disabled):active,
+.light-chip:not(:disabled):active,
+.climate-breezer-btn:not(:disabled):active,
+.climate-trv-btn:not(:disabled):active,
+.climate-side-tile:not(:disabled):active,
+.scene-item-card:not(:disabled):active,
+.home-agenda-upcoming:not(:disabled):active,
+.history-row-btn:not(:disabled):active {
+  -webkit-transform: scale(0.98);
+  transform: scale(0.98);
+  border-color: rgba(196, 163, 90, 0.78);
+  background-color: rgba(196, 163, 90, 0.16);
+  box-shadow: 0 0 0 1px rgba(196, 163, 90, 0.28);
+}
+
+.light-master-main:not(:disabled):active {
+  -webkit-transform: scale(0.98);
+  transform: scale(0.98);
+  background-color: rgba(196, 163, 90, 0.12);
+}
+
+/* Compact pill / button press feedback */
+.climate-params-btn:not(:disabled):active,
+.home-agenda-foot-btn:not(:disabled):active,
+.companion-btn:not(:disabled):active,
+.companion-pill:not(:disabled):active,
+.status-chip-btn:not(:disabled):active,
+.nav-icon:not(:disabled):active,
+.segmented button:not(:disabled):active,
+.actor-chip:not(:disabled):active,
+.task-action-btn:not(:disabled):active,
+.shopping-del:not(:disabled):active,
+.lights-sheet-close:not(:disabled):active,
+.modal-close:not(:disabled):active,
+.calendar-nav-btn:not(:disabled):active {
+  -webkit-transform: scale(0.96);
+  transform: scale(0.96);
+  border-color: rgba(196, 163, 90, 0.78);
+  background-color: rgba(196, 163, 90, 0.2);
+}
+
+.light-all-off:not(:disabled):active {
+  -webkit-transform: scale(0.96);
+  transform: scale(0.96);
+  border-color: rgba(224, 139, 122, 0.85);
+  background-color: rgba(224, 139, 122, 0.28);
+}
+
+.home-agenda-link:not(:disabled):active,
+.manual-link-btn:not(:disabled):active,
+.home-agenda-check:not(:disabled):active,
+.shopping-check:not(:disabled):active {
+  -webkit-transform: scale(0.98);
+  transform: scale(0.98);
+  opacity: 0.82;
 }
