@@ -21,7 +21,7 @@ function turnOffAllExcept(exceptions) {
 }
 
 //----------------- СПАЛЬНЯ (основной: wb-mcm8_72 / Input 5) ------------------
-// 1 клик: если горит основной (K6) или бра (K4) -> гасит оба; иначе включает основной (K6)
+// 1 клик: если горит основной (K6) или бра (K4) -> гасит оба; иначе включает оба (основной K6 + бра K4)
 defineRule("Light_BedRoom_Main_Toggle", {
   whenChanged: "wb-mcm8_72/Input 5 Single Press Counter",
   then: function () {
@@ -31,6 +31,7 @@ defineRule("Light_BedRoom_Main_Toggle", {
       dev["wb-mr6cu_74/K4"] = false;
     } else {
       dev["wb-mr6cu_74/K6"] = true;
+      dev["wb-mr6cu_74/K4"] = true;
     }
   }
 });

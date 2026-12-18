@@ -2021,7 +2021,7 @@ function HomePage({
         />
       </section>
 
-      <div className="home-top-grid">
+      <div className="home-layout">
         <div className="home-top-main">
           <section className="block">
             <h2>Статус дома</h2>
@@ -2295,9 +2295,8 @@ function HomePage({
             onOpenTasks={onOpenTasks}
           />
         </div>
-      </div>
 
-      <section className="block">
+        <section className="block home-climate-block">
         <h2>Климат</h2>
         <div className="climate-grid">
           <ClimateCard
@@ -2499,7 +2498,8 @@ function HomePage({
             </div>
           </div>
         ) : null}
-      </section>
+        </section>
+      </div>
     </div>
   )
 }
