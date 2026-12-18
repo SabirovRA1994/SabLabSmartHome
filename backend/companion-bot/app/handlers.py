@@ -80,6 +80,8 @@ def _topic_hint(
             return "tasks"
         if settings.topic_notes_id == thread_id:
             return "ideas"
+        if settings.topic_work_id == thread_id:
+            return "work"
         if settings.topic_general_id == thread_id:
             return "general"
     if thread_id is None or thread_id == 1 or is_topic_message is False:
@@ -219,8 +221,9 @@ def build_router(
             "• <b>Голосовые работают везде</b> — можно диктовать покупки, дела, мусор, идеи и управление светом, «Новым годом» и приточкой.\n"
             "• В <b>Shopping</b>: товары автоматически раскладываются на «Продукты и дом», «Одежда» и «Внимание».\n"
             "• В <b>Tasks</b>: дела и мусор (/trash).\n"
-            "• В <b>Ideas</b>: идеи в базу + Markdown.\n\n"
-            "Команды: /list, /close, /trash, /note, /pin, /chatinfo",
+            "• В <b>Ideas</b>: идеи в базу + Markdown.\n"
+            "• В <b>Work</b>: 🚦 переезд Удельная (/crossing).\n\n"
+            "Команды: /crossing, /list, /close, /trash, /note, /pin, /chatinfo",
             parse_mode="HTML",
         )
 
@@ -626,6 +629,10 @@ def build_router(
                     return
             source_type = "forward" if message.forward_origin else "text"
             await _save_note_message(settings, api, message, raw_text=text, source_type=source_type)
+            return
+
+        # 4b) Work topic: only explicit crossing commands/triggers (handled by crossing router)
+        if hint == "work":
             return
 
         # 5) General topic or DM: LLM decides freely (breezer, shopping, tasks, trash, notes)

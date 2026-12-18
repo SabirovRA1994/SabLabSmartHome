@@ -54,6 +54,7 @@ class Settings:
     stt_model: str
     topic_notifications_id: int | None = None
     notifications_topic: str = "sablab/notifications/alert"
+    topic_work_id: int | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -96,4 +97,5 @@ class Settings:
                 "NOTIFICATIONS_MQTT_TOPIC", "sablab/notifications/alert"
             ).strip()
             or "sablab/notifications/alert",
+            topic_work_id=_int_or_none(os.getenv("TELEGRAM_TOPIC_WORK_ID")),
         )
