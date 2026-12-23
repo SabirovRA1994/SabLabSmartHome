@@ -62,7 +62,7 @@ Mosquitto addon on HA is **not** the system bus. Clients use the broker on Wiren
 |-----------|----------------|
 | **Wiren Board** | Polls Modbus/Zigbee; MQTT topics `/devices/...`; rules (`HomeState`, `SecurityAlerts`, `Light`, `Ventilation`, `RadiatorSensors`, `TrashReminder`, `NewYear`, `AirOut`) |
 | **MQTT (on WB)** | Event bus for Command API, Companion Bot (door/trash & security alerts), and Home Assistant |
-| **Home Assistant** | Container on sablab-srv: ASP-100, Xiaomi (пылесос), Yandex Pogoda, Yandex Stations TTS (гостиная Макс, кухня Мини) |
+| **Home Assistant** | Container on sablab-srv: ASP-100, Xiaomi (пылесос, увлажнитель), WB MQTT entities (`wb_mqtt_entities.yaml`), Yandex Smart Home Direct (`yandex_smart_home.yaml`), Yandex Pogoda, Yandex Stations TTS (гостиная Макс, кухня Мини) |
 | **PostgreSQL 16** | Persistent storage for shopping lists/items/categories, tasks, trash reminder state/history, family users, and ideas/notes inbox |
 | **Command API** | Spring Boot: MQTT snapshot & relay/sensor control, Flyway migrations, REST API for shopping/tasks/trash/notes/users, voice proxy (`/api/v1/voice`), login cookie & scoped bot token |
 | **Companion Bot** | Python `aiogram` container: Telegram supergroup with Topics (Покупки/Дела с живыми закреплёнными досками, Мусор, Идеи, General, Notifications), internal voice server `:8090`, MQTT alert watcher, Obsidian-ready Markdown export |
@@ -90,7 +90,23 @@ Mosquitto addon on HA is **not** the system bus. Clients use the broker on Wiren
 - Local AI overlay (`docker-compose.ai.yml`) — optional CPU-only `ollama` + `faster-whisper` with strict RAM/CPU limits, invoked solely by `companion-bot` via OpenAI-compatible API (`LLM_BASE_URL`, `STT_BASE_URL`). If stopped or down, lights, climate, and safety stay unaffected.
 - Media station & photo archive (Jellyfin, qBittorrent, TorrServer, Immich) — kept in a separate project so media workloads and storage stay isolated from home automation
 - PostgREST, Ingestor, mqtt-ha-bridge — not needed for the custom panel
-- Chat UI in the remote — Home stays 1–2 taps. Voice for kids/bedroom climate is Алиса via Hommyn; the remote sidebar mic button only records audio and proxies it through `command-api` to `companion-bot`. Alert thresholds stay deterministic (`frontend/src/alerts.ts`).
+- Chat UI in the remote — Home stays 1–2 taps. Voice for home devices is Алиса via Home Assistant (`yandex_smart_home` Direct); the remote sidebar mic button only records audio and proxies it through `command-api` to `companion-bot`. Alert thresholds stay deterministic (`frontend/src/alerts.ts`).
+
+## Голосовые каналы и работа в офлайне
+
+В системе используются три голосовых канала с разной зависимостью от интернета:
+
+1. **Яндекс Алиса (через `yandex_smart_home` Direct):** работает **только при наличии интернета**, так как распознавание речи и NLU выполняются в облаке Яндекса, после чего команда приходит по HTTPS на `alice.sablab.uk` (Caddy на белом IP) → Home Assistant → Wiren Board MQTT / LAN-интеграции.
+2. **Telegram-бот с голосовым вводом (`companion-bot`):** сам транспорт (Telegram Bot API) **требует интернета**, даже когда распознавание речи (`faster-whisper`) и разбор интентов (`ollama`) выполняются локально на `sablab-srv`.
+3. **Голосовой ввод на React-дашборде (`frontend`):** браузерный облачный `Web Speech API` **не используется**. В интерфейсе работает локальная запись аудио (`MediaRecorder` с WAV-фоллбэком `wavRecorder.ts` для iOS 12) → `POST /api/v1/voice` (Command API) → `companion-bot:8090` → локальный `faster-whisper` (`:8000`) + `ollama` (`:11434`, либо внешний fallback LLM из `.env`). При включённом `docker-compose.ai.yml` обработка речи полностью локальна, однако браузер разрешает доступ к микрофону (`getUserMedia`) только по **HTTPS или `localhost`** (в чистом LAN по `http://192.168.1.202:8088` браузер блокирует микрофон без локального HTTPS-сертификата).
+4. **Честный офлайн-контур (если пропал интернет):** локальный пульт (`http://192.168.1.202:8088`), физические выключатели и правила Wiren Board (`wb-rules`) продолжают работать полностью автономно. Для полноценного офлайн-голосового управления без интернета требуется либо локальный HTTPS в LAN для микрофона пульта (с локальными `faster-whisper` + `ollama`), либо развёртывание локального голосового ассистента **Home Assistant Assist + Wyoming** внутри сети `192.168.1.x`.
+
+| Канал | Где распознаётся речь | Работает без интернета | Куда отправляет команду |
+| --- | --- | --- | --- |
+| **Яндекс Алиса** (`yandex_smart_home` Direct) | Облако Яндекса | Нет | `alice.sablab.uk` → Caddy → Home Assistant → WB MQTT / ASP-100 / Xiaomi |
+| **Telegram-бот** (`companion-bot`) | Локально (`faster-whisper` + `ollama` на `sablab-srv`) или fallback API | Нет (транспорт Telegram требует интернет) | `companion-bot` → Command API (`/api/v1/*`) → WB MQTT / PostgreSQL |
+| **Микрофон на React-дашборде** (`POST /api/v1/voice`) | Локально (`faster-whisper` + `ollama` на `sablab-srv`) | Да (в LAN с локальным `docker-compose.ai.yml`, при доступе к UI по HTTPS/`localhost`) | Frontend → Command API → `companion-bot:8090` → Command API → WB MQTT / PostgreSQL |
+| **HA Assist + Wyoming** *(перспективный офлайн-резерв)* | Полностью локально в LAN (`192.168.1.x`) | Да | Home Assistant → WB MQTT / локальные интеграции |
 
 ## Repository map
 
@@ -101,14 +117,15 @@ AUTOMATION.md             # Readable automation algorithms
 SCENARIOS.md              # Full switch, scene & WB rule reference
 DEPLOY.md
 HOST.md                   # LAN host specification & service layout
+docs/yandex-alice-setup.md # Yandex Smart Home Direct setup (Caddy, HA, Dialogs)
 backend/command-api/      # Java Spring REST → MQTT + PostgreSQL (Flyway)
 backend/companion-bot/    # Python Telegram companion bot + voice server + Markdown exporter
 frontend/                 # Vite React UI (iPad wall panel & mobile)
-homeassistant/            # asp100 + MQTT packages (Roborock, Weather, Trash TTS)
+homeassistant/            # asp100 + MQTT packages (WB entities, Yandex Smart Home, Humidifier, Roborock, Weather, Trash TTS)
 wirenboard/               # wb-rules (HomeState, SecurityAlerts, Light, Ventilation, RadiatorSensors, TrashReminder, NewYear, AirOut)
 docker-compose.yml        # HA + postgres + command-api + companion-bot + frontend
 docker-compose.ai.yml     # Optional local Ollama + faster-whisper overlay
-deploy/debian/            # bootstrap, up, secrets & DB backup, Cloudflare tunnel units
+deploy/debian/            # bootstrap, up, secrets & DB backup, Caddy & Cloudflare tunnel templates
 ```
 
 ## Non-goals (current phase)

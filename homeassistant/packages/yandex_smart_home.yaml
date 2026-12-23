@@ -1,0 +1,173 @@
+# Yandex Smart Home (dmitry-k/yandex_smart_home) device filter & entity mapping.
+#
+# Direct connection credentials (Skill ID, OAuth Client, Callback Token) are
+# configured via Home Assistant UI (Config Flow -> Yandex Smart Home -> Direct)
+# and stored in /opt/homeassistant/config/.storage (never committed to git).
+#
+# Safety rule (AGENTS.md): water-valve, leakage-mode, leakage-reset, v-out, gas,
+# and HomeState/Security MUST remain excluded from Alice.
+
+yandex_smart_home:
+  filter:
+    include_entities:
+      # Свет (9 групп, Wiren Board)
+      - light.wb_kitchen
+      - light.wb_kitchen_rz
+      - light.wb_corridor
+      - light.wb_bedroom
+      - light.wb_bedroom_sconce
+      - light.wb_bathroom
+      - light.wb_bathroom_mirror
+      - light.wb_kids
+      - light.wb_living
+      # Вытяжка и сцены (Wiren Board)
+      - fan.wb_bath_hood
+      - switch.wb_new_year
+      - switch.wb_air_out
+      # Приточки Ballu ASP-100
+      - climate.spalnia_brizer_spalnia
+      - climate.detskaia_brizer_detskaia
+      # Увлажнитель и пылесос (Xiaomi Home)
+      - humidifier.zhimi_ru_334734798_ca4
+      - vacuum.roborock_ru_321832275_s5e
+      # Тёплые полы (Zigbee2MQTT via WB)
+      - climate.wb_floor_bath_wall
+      - climate.wb_floor_bath
+      - climate.wb_floor_hall
+      # Радиаторы SONOFF TRVZB (Zigbee2MQTT via WB)
+      - climate.wb_trv_bedroom
+      - climate.wb_trv_kids
+      - climate.wb_trv_kitchen
+      # Комнатные датчики климата (агрегируются в 2 устройства через properties)
+      - sensor.wb_bedroom_temperature
+      - sensor.wb_living_temperature
+
+  entity_config:
+    # --- Свет ---
+    light.wb_kitchen:
+      name: "Свет на кухне"
+      room: "Кухня"
+      type: devices.types.light
+    light.wb_kitchen_rz:
+      name: "Подсветка рабочей зоны"
+      room: "Кухня"
+      type: devices.types.light
+    light.wb_corridor:
+      name: "Свет в коридоре"
+      room: "Коридор"
+      type: devices.types.light
+    light.wb_bedroom:
+      name: "Свет в спальне"
+      room: "Спальня"
+      type: devices.types.light
+    light.wb_bedroom_sconce:
+      name: "Бра в спальне"
+      room: "Спальня"
+      type: devices.types.light
+    light.wb_bathroom:
+      name: "Свет в ванной"
+      room: "Ванная"
+      type: devices.types.light
+    light.wb_bathroom_mirror:
+      name: "Зеркало в ванной"
+      room: "Ванная"
+      type: devices.types.light
+    light.wb_kids:
+      name: "Свет в детской"
+      room: "Детская"
+      type: devices.types.light
+    light.wb_living:
+      name: "Свет в гостиной"
+      room: "Гостиная"
+      type: devices.types.light
+
+    # --- Вытяжка и сцены ---
+    fan.wb_bath_hood:
+      name: "Вытяжка"
+      room: "Ванная"
+      type: devices.types.fan
+    switch.wb_new_year:
+      name: "С наступающим"
+      room: "Гостиная"
+      type: devices.types.switch
+    switch.wb_air_out:
+      name: "Проветрить"
+      room: "Гостиная"
+      type: devices.types.switch
+
+    # --- Приточки Ballu ASP-100 ---
+    climate.spalnia_brizer_spalnia:
+      name: "Приточка"
+      room: "Спальня"
+      type: devices.types.purifier
+    climate.detskaia_brizer_detskaia:
+      name: "Приточка"
+      room: "Детская"
+      type: devices.types.purifier
+
+    # --- Увлажнитель и пылесос ---
+    humidifier.zhimi_ru_334734798_ca4:
+      name: "Увлажнитель"
+      room: "Спальня"
+      type: devices.types.humidifier
+      properties:
+        - type: water_level
+          entity: sensor.zhimi_ru_334734798_ca4_water_level_p_2_7
+        - type: temperature
+          entity: sensor.zhimi_ru_334734798_ca4_temperature_p_3_7
+    vacuum.roborock_ru_321832275_s5e:
+      name: "Пылесос"
+      room: "Гостиная"
+      type: devices.types.vacuum_cleaner
+
+    # --- Тёплые полы ---
+    climate.wb_floor_bath_wall:
+      name: "Тёплая стена"
+      room: "Ванная"
+      type: devices.types.thermostat
+    climate.wb_floor_bath:
+      name: "Тёплый пол"
+      room: "Ванная"
+      type: devices.types.thermostat
+    climate.wb_floor_hall:
+      name: "Тёплый пол"
+      room: "Коридор"
+      type: devices.types.thermostat
+
+    # --- Радиаторы ---
+    climate.wb_trv_bedroom:
+      name: "Радиатор"
+      room: "Спальня"
+      type: devices.types.thermostat
+    climate.wb_trv_kids:
+      name: "Радиатор"
+      room: "Детская"
+      type: devices.types.thermostat
+    climate.wb_trv_kitchen:
+      name: "Радиатор"
+      room: "Кухня"
+      type: devices.types.thermostat
+
+    # --- Комнатные датчики климата (WB-MSW v.4) ---
+    sensor.wb_bedroom_temperature:
+      name: "Климат"
+      room: "Спальня"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_bedroom_temperature
+        - type: humidity
+          entity: sensor.wb_bedroom_humidity
+        - type: co2_level
+          entity: sensor.wb_bedroom_co2
+    sensor.wb_living_temperature:
+      name: "Климат"
+      room: "Гостиная"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_living_temperature
+        - type: humidity
+          entity: sensor.wb_living_humidity
+        - type: co2_level
+          entity: sensor.wb_living_co2
