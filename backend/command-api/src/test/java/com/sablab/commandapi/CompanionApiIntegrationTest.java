@@ -403,6 +403,81 @@ class CompanionApiIntegrationTest {
   }
 
   @Test
+  void taskTopicsCrudAndTaskAssignmentWork() throws Exception {
+    // Seeded default topics exist
+    mvc.perform(get("/api/v1/tasks/topics").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].name", is("Личные")))
+        .andExpect(jsonPath("$[1].name", is("Ремонт")));
+
+    // Create custom topic
+    MvcResult topicRes =
+        mvc.perform(
+                post("/api/v1/tasks/topics")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name": "Авто"}
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.name", is("Авто")))
+            .andReturn();
+    long topicId = mapper.readTree(topicRes.getResponse().getContentAsString()).get("id").asLong();
+
+    // Duplicate topic name rejected (case-insensitive)
+    mvc.perform(
+            post("/api/v1/tasks/topics")
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name": "авто"}
+                    """))
+        .andExpect(status().isBadRequest());
+
+    // Rename topic
+    mvc.perform(
+            patch("/api/v1/tasks/topics/" + topicId)
+                .header("X-Companion-Token", BOT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name": "Машина"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name", is("Машина")));
+
+    // Create task in that topic
+    MvcResult taskRes =
+        mvc.perform(
+                post("/api/v1/tasks")
+                    .header("X-Companion-Token", BOT_TOKEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {
+                          "title": "Поменять резину",
+                          "topicId": %d
+                        }
+                        """
+                            .formatted(topicId)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.topicId", is((int) topicId)))
+            .andExpect(jsonPath("$.topicName", is("Машина")))
+            .andReturn();
+    long taskId = mapper.readTree(taskRes.getResponse().getContentAsString()).get("id").asLong();
+
+    // Delete topic -> task stays intact with null topicId (ON DELETE SET NULL)
+    mvc.perform(delete("/api/v1/tasks/topics/" + topicId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+
+    mvc.perform(get("/api/v1/tasks").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[?(@.id == " + taskId + ")].title").value(org.hamcrest.Matchers.hasItem("Поменять резину")));
+
+    mvc.perform(delete("/api/v1/tasks/" + taskId).header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
   void guestAccountIsStrictlyReadOnlyAndIsolatedFromPrivateData() throws Exception {
     MvcResult loginRes =
         mvc.perform(

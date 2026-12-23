@@ -7,14 +7,18 @@ import {
   copyShoppingListToActive,
   createNote,
   createTask,
+  createTaskTopic,
   deleteNote,
   deleteShoppingItem,
   deleteTask,
+  deleteTaskTopic,
   fetchNotes,
   fetchShoppingList,
   fetchShoppingLists,
   fetchShoppingOverview,
   fetchTasks,
+  fetchTaskTopics,
+  renameTaskTopic,
   setTrashNeeded,
   toggleShoppingItem,
   toggleTask,
@@ -31,6 +35,7 @@ import {
   type ShoppingCategory,
   type ShoppingListHeader,
   type ShoppingOverview,
+  type TaskTopic,
   type TrashStatus,
 } from './api'
 
@@ -45,6 +50,7 @@ import {
   IconCheck,
   IconClose,
   IconEdit,
+  IconGear,
   IconHistory,
   IconNote,
   IconPlus,
@@ -1111,22 +1117,26 @@ function buildMonthGrid(year: number, month: number): { iso: string; day: number
 
 export function TasksPage({
   tasks,
+  topics,
   users,
   selectedUserId,
   isGuest = false,
   tab: controlledTab,
   onTabChange,
+  onOpenTopicsSettings,
   onSelectUser,
   onTasksChanged,
   onAuthExpired,
   onError,
 }: {
   tasks: HouseholdTask[]
+  topics: TaskTopic[]
   users: FamilyUser[]
   selectedUserId?: number
   isGuest?: boolean
   tab?: 'tasks' | 'calendar'
   onTabChange?: (next: 'tasks' | 'calendar') => void
+  onOpenTopicsSettings?: () => void
   onSelectUser: (id: number) => void
   onTasksChanged: (next: HouseholdTask[]) => void
   onAuthExpired: () => void
@@ -1139,7 +1149,9 @@ export function TasksPage({
     setLocalTab(next)
     onTabChange?.(next)
   }
+  const [selectedTopicFilter, setSelectedTopicFilter] = useState<'all' | 'none' | number>('all')
   const [draft, setDraft] = useState('')
+  const [draftTopicId, setDraftTopicId] = useState<number | null>(null)
   const [taskDueDate, setTaskDueDate] = useState('')
   const [calendarDueDate, setCalendarDueDate] = useState(() => getTodayIso())
   const [viewYear, setViewYear] = useState(() => new Date().getFullYear())
@@ -1149,14 +1161,43 @@ export function TasksPage({
   const [editingDateValue, setEditingDateValue] = useState('')
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
   const [editingTaskTitle, setEditingTaskTitle] = useState('')
+  const [editingTaskTopicId, setEditingTaskTopicId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [togglingId, setTogglingId] = useState<number | null>(null)
 
-  const undatedTasks = tasks.filter((t) => !t.dueDate)
+  const effectiveTopicFilter: 'all' | 'none' | number =
+    typeof selectedTopicFilter === 'number' && !topics.some((t) => t.id === selectedTopicFilter)
+      ? 'all'
+      : selectedTopicFilter
+
+  function matchesTopic(task: HouseholdTask): boolean {
+    if (effectiveTopicFilter === 'all') {
+      return true
+    }
+    if (effectiveTopicFilter === 'none') {
+      return task.topicId == null
+    }
+    return task.topicId === effectiveTopicFilter
+  }
+
+  function handleSelectTopicFilter(next: 'all' | 'none' | number) {
+    setSelectedTopicFilter(next)
+    if (typeof next === 'number') {
+      setDraftTopicId(next)
+    } else {
+      setDraftTopicId(null)
+    }
+  }
+
+  const allUndatedTasks = tasks.filter((t) => !t.dueDate)
+  const allOpenUndated = allUndatedTasks.filter((t) => !t.done)
+  const undatedTasks = allUndatedTasks.filter(matchesTopic)
   const openUndated = undatedTasks.filter((t) => !t.done)
   const doneUndated = undatedTasks.filter((t) => t.done)
 
-  const calendarTasks = tasks.filter((t) => Boolean(t.dueDate))
+  const allCalendarTasks = tasks.filter((t) => Boolean(t.dueDate))
+  const allOpenCalendar = allCalendarTasks.filter((t) => !t.done)
+  const calendarTasks = allCalendarTasks.filter(matchesTopic)
   const openCalendar = calendarTasks
     .filter((t) => !t.done)
     .slice()
@@ -1165,6 +1206,11 @@ export function TasksPage({
     .filter((t) => t.done)
     .slice()
     .sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || ''))
+
+  const currentTabBaseTasks = tab === 'tasks' ? allUndatedTasks : allCalendarTasks
+  const currentTabOpenTasks = tab === 'tasks' ? allOpenUndated : allOpenCalendar
+  const currentTabHasNoTopic = currentTabBaseTasks.some((t) => t.topicId == null)
+  const currentTabOpenNoTopicCount = currentTabOpenTasks.filter((t) => t.topicId == null).length
 
   const visibleOpenCalendar = selectedDate
     ? openCalendar.filter((t) => t.dueDate === selectedDate)
@@ -1241,7 +1287,13 @@ export function TasksPage({
       onError('Выберите дату для добавления в календарь')
       return
     }
+    const effectiveDraftTopicId =
+      draftTopicId !== null && topics.some((t) => t.id === draftTopicId) ? draftTopicId : null
     if (isGuest) {
+      const matchedTopic =
+        effectiveDraftTopicId !== null
+          ? (topics.find((t) => t.id === effectiveDraftTopicId) ?? null)
+          : null
       const created: HouseholdTask = {
         id: Date.now(),
         title,
@@ -1250,6 +1302,8 @@ export function TasksPage({
         createdByUserId: selectedUserId ?? null,
         source: 'demo',
         dueDate: cleanDue,
+        topicId: matchedTopic ? matchedTopic.id : null,
+        topicName: matchedTopic ? matchedTopic.name : null,
         createdAt: new Date().toISOString(),
         doneAt: null,
       }
@@ -1271,7 +1325,7 @@ export function TasksPage({
     setBusy(true)
     onError('')
     try {
-      await createTask(title, selectedUserId, cleanDue)
+      await createTask(title, selectedUserId, cleanDue, effectiveDraftTopicId)
       setDraft('')
       if (tab === 'tasks' && cleanDue) {
         setTaskDueDate('')
@@ -1429,6 +1483,7 @@ export function TasksPage({
     }
     setEditingTaskId(task.id)
     setEditingTaskTitle(task.title)
+    setEditingTaskTopicId(task.topicId ?? null)
   }
 
   async function handleSaveTaskTitle(event: FormEvent, id: number) {
@@ -1437,15 +1492,32 @@ export function TasksPage({
     if (!cleanTitle) {
       return
     }
+    const nextTopicId =
+      editingTaskTopicId !== null && topics.some((t) => t.id === editingTaskTopicId)
+        ? editingTaskTopicId
+        : null
     if (isGuest) {
-      onTasksChanged(tasks.map((t) => (t.id === id ? { ...t, title: cleanTitle } : t)))
+      const matchedTopic =
+        nextTopicId !== null ? (topics.find((t) => t.id === nextTopicId) ?? null) : null
+      onTasksChanged(
+        tasks.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                title: cleanTitle,
+                topicId: matchedTopic ? matchedTopic.id : null,
+                topicName: matchedTopic ? matchedTopic.name : null,
+              }
+            : t,
+        ),
+      )
       setEditingTaskId(null)
       return
     }
     setTogglingId(id)
     onError('')
     try {
-      await updateTask(id, cleanTitle)
+      await updateTask(id, cleanTitle, undefined, false, nextTopicId, true)
       setEditingTaskId(null)
       await refresh()
     } catch (err) {
@@ -1477,6 +1549,7 @@ export function TasksPage({
             </span>
             <span className="shopping-item-copy">
               <span className="shopping-item-title">{task.title}</span>
+              {task.topicName ? <span className="task-topic-badge">{task.topicName}</span> : null}
               {badge ? (
                 <span className={`task-date-badge is-${badge.kind}`}>{badge.label}</span>
               ) : null}
@@ -1486,7 +1559,7 @@ export function TasksPage({
           <button
             type="button"
             className={isEditingTitle ? 'task-action-btn is-active' : 'task-action-btn'}
-            aria-label="Редактировать текст дела"
+            aria-label="Редактировать текст и тему дела"
             title="Редактировать"
             disabled={togglingId === task.id}
             onClick={() => startEditTaskTitle(task)}
@@ -1530,6 +1603,25 @@ export function TasksPage({
               autoFocus
               onChange={(event) => setEditingTaskTitle(event.target.value)}
             />
+            {topics.length > 0 ? (
+              <select
+                className="task-topic-select is-compact"
+                aria-label="Тема дела"
+                value={editingTaskTopicId === null ? '' : String(editingTaskTopicId)}
+                disabled={togglingId === task.id}
+                onChange={(event) => {
+                  const val = event.target.value
+                  setEditingTaskTopicId(val ? Number(val) : null)
+                }}
+              >
+                <option value="">Без темы</option>
+                {topics.map((topic) => (
+                  <option key={topic.id} value={String(topic.id)}>
+                    {topic.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <button
               type="submit"
               className="companion-pill is-accent"
@@ -1604,7 +1696,7 @@ export function TasksPage({
           className={tab === 'tasks' ? 'is-active' : undefined}
           onClick={() => setTab('tasks')}
         >
-          Дела{openUndated.length > 0 ? ` (${openUndated.length})` : ''}
+          Дела{allOpenUndated.length > 0 ? ` (${allOpenUndated.length})` : ''}
         </button>
         <button
           type="button"
@@ -1613,9 +1705,59 @@ export function TasksPage({
           className={tab === 'calendar' ? 'is-active' : undefined}
           onClick={() => setTab('calendar')}
         >
-          Календарь{openCalendar.length > 0 ? ` (${openCalendar.length})` : ''}
+          Календарь{allOpenCalendar.length > 0 ? ` (${allOpenCalendar.length})` : ''}
         </button>
       </div>
+
+      {topics.length > 0 || onOpenTopicsSettings ? (
+        <div className="task-topics-bar" role="group" aria-label="Фильтр по темам дел">
+          <button
+            type="button"
+            className={effectiveTopicFilter === 'all' ? 'task-topic-chip is-active' : 'task-topic-chip'}
+            aria-pressed={effectiveTopicFilter === 'all'}
+            onClick={() => handleSelectTopicFilter('all')}
+          >
+            Все{currentTabOpenTasks.length > 0 ? ` (${currentTabOpenTasks.length})` : ''}
+          </button>
+          {topics.map((topic) => {
+            const count = currentTabOpenTasks.filter((t) => t.topicId === topic.id).length
+            const active = effectiveTopicFilter === topic.id
+            return (
+              <button
+                key={topic.id}
+                type="button"
+                className={active ? 'task-topic-chip is-active' : 'task-topic-chip'}
+                aria-pressed={active}
+                onClick={() => handleSelectTopicFilter(topic.id)}
+              >
+                {topic.name}
+                {count > 0 ? ` (${count})` : ''}
+              </button>
+            )
+          })}
+          {currentTabHasNoTopic || effectiveTopicFilter === 'none' ? (
+            <button
+              type="button"
+              className={effectiveTopicFilter === 'none' ? 'task-topic-chip is-active' : 'task-topic-chip'}
+              aria-pressed={effectiveTopicFilter === 'none'}
+              onClick={() => handleSelectTopicFilter('none')}
+            >
+              Без темы{currentTabOpenNoTopicCount > 0 ? ` (${currentTabOpenNoTopicCount})` : ''}
+            </button>
+          ) : null}
+          {onOpenTopicsSettings ? (
+            <button
+              type="button"
+              className="task-topic-chip is-manage"
+              title="Настроить список тем в Настройках"
+              onClick={onOpenTopicsSettings}
+            >
+              <IconGear className="task-topic-gear" />
+              Темы
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'tasks' ? (
         <article className="tile shopping-card">
@@ -1625,7 +1767,13 @@ export function TasksPage({
                 <IconCheck />
               </span>
               <div>
-                <h3>Список дел</h3>
+                <h3>
+                  {effectiveTopicFilter === 'all'
+                    ? 'Список дел'
+                    : effectiveTopicFilter === 'none'
+                      ? 'Дела · Без темы'
+                      : `Дела · ${topics.find((t) => t.id === effectiveTopicFilter)?.name ?? 'Тема'}`}
+                </h3>
                 <p className="tile-meta">
                   {openUndated.length > 0
                     ? `Активных: ${openUndated.length}${doneUndated.length > 0 ? ` · выполнено: ${doneUndated.length}` : ''}`
@@ -1656,6 +1804,22 @@ export function TasksPage({
               disabled={busy}
               onChange={(e) => setDraft(e.target.value)}
             />
+            {topics.length > 0 ? (
+              <select
+                className="task-topic-select"
+                aria-label="Тема дела"
+                value={draftTopicId === null ? '' : String(draftTopicId)}
+                disabled={busy}
+                onChange={(e) => setDraftTopicId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Без темы</option>
+                {topics.map((topic) => (
+                  <option key={topic.id} value={String(topic.id)}>
+                    {topic.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <input
               type="date"
               className="task-date-input"
@@ -1672,7 +1836,11 @@ export function TasksPage({
           </form>
 
           {undatedTasks.length === 0 ? (
-            <p className="companion-empty">Список дел без даты пока пуст.</p>
+            <p className="companion-empty">
+              {effectiveTopicFilter === 'all'
+                ? 'Список дел без даты пока пуст.'
+                : 'В этой теме пока нет дел без даты.'}
+            </p>
           ) : (
             <ul className="shopping-list">
               {openUndated.map((task) => renderTaskRow(task, false))}
@@ -1812,6 +1980,22 @@ export function TasksPage({
                 disabled={busy}
                 onChange={(e) => setDraft(e.target.value)}
               />
+              {topics.length > 0 ? (
+                <select
+                  className="task-topic-select"
+                  aria-label="Тема дела"
+                  value={draftTopicId === null ? '' : String(draftTopicId)}
+                  disabled={busy}
+                  onChange={(e) => setDraftTopicId(e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">Без темы</option>
+                  {topics.map((topic) => (
+                    <option key={topic.id} value={String(topic.id)}>
+                      {topic.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
               <input
                 type="date"
                 className="task-date-input"
@@ -1896,6 +2080,7 @@ export function HomeAgendaCard({
           <span className="home-agenda-box" aria-hidden="true" />
           <span className="home-agenda-copy">
             <span className="home-agenda-title">{task.title}</span>
+            {task.topicName ? <span className="home-agenda-topic">{task.topicName}</span> : null}
             {showShortDate && task.dueDate ? (
               <span className="home-agenda-date-tag">{formatShortDueDate(task.dueDate, today)}</span>
             ) : null}
@@ -2047,7 +2232,12 @@ export function NotesPage({
   const [editingNoteTitle, setEditingNoteTitle] = useState('')
   const [editingNoteText, setEditingNoteText] = useState('')
   const [savingNoteId, setSavingNoteId] = useState<number | null>(null)
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<number, boolean>>({})
   const actorName = users.find((u) => u.id === selectedUserId)?.displayName ?? 'Гость'
+
+  function toggleNoteExpanded(id: number) {
+    setExpandedNoteIds((current) => ({ ...current, [id]: !current[id] }))
+  }
 
   function filterGuestNotes(list: IdeaNote[], status: 'all' | 'inbox' | 'archived', query: string) {
     const q = query.trim().toLowerCase()
@@ -2187,6 +2377,7 @@ export function NotesPage({
       setEditingNoteId(null)
       return
     }
+    setExpandedNoteIds((current) => ({ ...current, [note.id]: true }))
     setEditingNoteId(note.id)
     setEditingNoteTitle(note.title)
     setEditingNoteText(note.rawText)
@@ -2328,103 +2519,374 @@ export function NotesPage({
           <div className="notes-grid">
             {visibleNotes.map((note) => {
               const isEditing = editingNoteId === note.id
+              const isExpanded = isEditing || Boolean(expandedNoteIds[note.id])
               return (
-              <article key={note.id} className="tile note-card">
-                {isEditing ? (
-                  <form
-                    className="note-edit-form"
-                    onSubmit={(event) => void handleSaveNote(event, note)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') setEditingNoteId(null)
-                    }}
-                  >
-                    <input
-                      type="text"
-                      className="note-edit-title"
-                      value={editingNoteTitle}
-                      disabled={savingNoteId === note.id}
-                      placeholder="Заголовок (необязательно)"
-                      onChange={(event) => setEditingNoteTitle(event.target.value)}
-                    />
-                    <textarea
-                      rows={4}
-                      className="note-edit-body"
-                      value={editingNoteText}
-                      disabled={savingNoteId === note.id}
-                      placeholder="Текст заметки…"
-                      autoFocus
-                      onChange={(event) => setEditingNoteText(event.target.value)}
-                    />
-                    <div className="note-edit-actions">
-                      <button
-                        type="submit"
-                        className="companion-pill is-accent"
-                        disabled={savingNoteId === note.id || !editingNoteText.trim()}
-                      >
-                        Сохранить
-                      </button>
-                      <button
-                        type="button"
-                        className="companion-pill"
-                        onClick={() => setEditingNoteId(null)}
-                      >
-                        Отмена
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <>
-                    <div className="note-card-head">
-                      <h3>{note.title}</h3>
-                      <span className="history-badge">{note.sourceType}</span>
-                    </div>
-                    <p className="note-body">{note.rawText}</p>
-                    {note.tags ? (
-                      <p className="note-tags">
-                        {note.tags
-                          .split(',')
-                          .map((t) => t.trim())
-                          .filter(Boolean)
-                          .map((tag) => `#${tag}`)
-                          .join(' ')}
-                      </p>
-                    ) : null}
-                    <details className="spoiler">
-                      <summary>Markdown</summary>
-                      <pre className="note-md-pre">{note.markdownBody}</pre>
-                    </details>
-                    <div className="note-card-foot">
-                      <span className="tile-meta">
-                        {formatShortDateTime(note.createdAt)}
-                        {note.author ? ` · ${note.author}` : ''}
-                      </span>
-                      <div className="note-card-actions">
-                        <button type="button" className="companion-pill" onClick={() => startEditNote(note)}>
-                          Править
-                        </button>
-                        <button type="button" className="companion-pill" onClick={() => void copyMarkdown(note)}>
-                          {copiedId === note.id ? 'Скопировано ✓' : 'Копировать MD'}
-                        </button>
-                        <button type="button" className="companion-pill" onClick={() => void handleArchive(note)}>
-                          {note.status === 'archived' ? 'Вернуть' : 'В архив'}
+                <article
+                  key={note.id}
+                  className={isExpanded ? 'tile note-card is-expanded' : 'tile note-card is-collapsed'}
+                >
+                  {isEditing ? (
+                    <form
+                      className="note-edit-form"
+                      onSubmit={(event) => void handleSaveNote(event, note)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setEditingNoteId(null)
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="note-edit-title"
+                        value={editingNoteTitle}
+                        disabled={savingNoteId === note.id}
+                        placeholder="Заголовок (необязательно)"
+                        onChange={(event) => setEditingNoteTitle(event.target.value)}
+                      />
+                      <textarea
+                        rows={4}
+                        className="note-edit-body"
+                        value={editingNoteText}
+                        disabled={savingNoteId === note.id}
+                        placeholder="Текст заметки…"
+                        autoFocus
+                        onChange={(event) => setEditingNoteText(event.target.value)}
+                      />
+                      <div className="note-edit-actions">
+                        <button
+                          type="submit"
+                          className="companion-pill is-accent"
+                          disabled={savingNoteId === note.id || !editingNoteText.trim()}
+                        >
+                          Сохранить
                         </button>
                         <button
                           type="button"
-                          className="companion-pill is-danger"
-                          onClick={() => void handleDelete(note.id)}
+                          className="companion-pill"
+                          onClick={() => setEditingNoteId(null)}
                         >
-                          Удалить
+                          Отмена
                         </button>
                       </div>
-                    </div>
-                  </>
-                )}
-              </article>
+                    </form>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="note-card-head-btn"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleNoteExpanded(note.id)}
+                      >
+                        <span className="note-card-title-wrap">
+                          <h3>{note.title}</h3>
+                        </span>
+                        <span className="note-card-head-right">
+                          <span className="history-badge">{note.sourceType}</span>
+                          <span className="note-card-chevron" aria-hidden="true">
+                            {isExpanded ? '▴' : '▾'}
+                          </span>
+                        </span>
+                      </button>
+
+                      <p
+                        className={isExpanded ? 'note-body' : 'note-body is-clamped'}
+                        onClick={!isExpanded ? () => toggleNoteExpanded(note.id) : undefined}
+                      >
+                        {note.rawText}
+                      </p>
+
+                      {note.tags ? (
+                        <p className={isExpanded ? 'note-tags' : 'note-tags is-clamped'}>
+                          {note.tags
+                            .split(',')
+                            .map((t) => t.trim())
+                            .filter(Boolean)
+                            .map((tag) => `#${tag}`)
+                            .join(' ')}
+                        </p>
+                      ) : null}
+
+                      {isExpanded ? (
+                        <details className="spoiler">
+                          <summary>Markdown</summary>
+                          <pre className="note-md-pre">{note.markdownBody}</pre>
+                        </details>
+                      ) : null}
+
+                      <div className="note-card-foot">
+                        <span className="tile-meta">
+                          {formatShortDateTime(note.createdAt)}
+                          {note.author ? ` · ${note.author}` : ''}
+                        </span>
+                        <div className="note-card-actions">
+                          <button
+                            type="button"
+                            className={isExpanded ? 'companion-pill' : 'companion-pill is-accent'}
+                            onClick={() => toggleNoteExpanded(note.id)}
+                          >
+                            {isExpanded ? 'Свернуть' : 'Развернуть'}
+                          </button>
+                          <button type="button" className="companion-pill" onClick={() => startEditNote(note)}>
+                            Править
+                          </button>
+                          {isExpanded ? (
+                            <>
+                              <button type="button" className="companion-pill" onClick={() => void copyMarkdown(note)}>
+                                {copiedId === note.id ? 'Скопировано ✓' : 'Копировать MD'}
+                              </button>
+                              <button type="button" className="companion-pill" onClick={() => void handleArchive(note)}>
+                                {note.status === 'archived' ? 'Вернуть' : 'В архив'}
+                              </button>
+                              <button
+                                type="button"
+                                className="companion-pill is-danger"
+                                onClick={() => void handleDelete(note.id)}
+                              >
+                                Удалить
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </article>
               )
             })}
           </div>
         )}
       </section>
     </div>
+  )
+}
+
+export function TaskTopicsSettingsCard({
+  topics,
+  isGuest = false,
+  onTopicsChanged,
+  onTasksRefresh,
+  onAuthExpired,
+  onError,
+}: {
+  topics: TaskTopic[]
+  isGuest?: boolean
+  onTopicsChanged: (next: TaskTopic[]) => void
+  onTasksRefresh: () => void
+  onAuthExpired: () => void
+  onError: (msg: string) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingName, setEditingName] = useState('')
+  const [savingId, setSavingId] = useState<number | null>(null)
+
+  async function reloadTopicsAndTasks() {
+    const next = await fetchTaskTopics()
+    onTopicsChanged(next)
+    onTasksRefresh()
+  }
+
+  async function handleAdd(event: FormEvent) {
+    event.preventDefault()
+    const clean = draft.trim()
+    if (!clean) {
+      return
+    }
+    if (topics.some((t) => t.name.toLowerCase() === clean.toLowerCase())) {
+      onError('Такая тема уже есть')
+      return
+    }
+    if (isGuest) {
+      const nextSort = topics.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10
+      const created: TaskTopic = {
+        id: Date.now(),
+        name: clean,
+        sortOrder: nextSort,
+        createdAt: new Date().toISOString(),
+      }
+      onTopicsChanged([...topics, created])
+      setDraft('')
+      return
+    }
+    setBusy(true)
+    onError('')
+    try {
+      await createTaskTopic(clean)
+      setDraft('')
+      await reloadTopicsAndTasks()
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось добавить тему')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function startEdit(topic: TaskTopic) {
+    if (editingId === topic.id) {
+      setEditingId(null)
+      return
+    }
+    setEditingId(topic.id)
+    setEditingName(topic.name)
+  }
+
+  async function handleSaveRename(event: FormEvent, id: number) {
+    event.preventDefault()
+    const clean = editingName.trim()
+    if (!clean) {
+      return
+    }
+    if (topics.some((t) => t.id !== id && t.name.toLowerCase() === clean.toLowerCase())) {
+      onError('Тема с таким названием уже существует')
+      return
+    }
+    if (isGuest) {
+      onTopicsChanged(topics.map((t) => (t.id === id ? { ...t, name: clean } : t)))
+      setEditingId(null)
+      return
+    }
+    setSavingId(id)
+    onError('')
+    try {
+      await renameTaskTopic(id, clean)
+      setEditingId(null)
+      await reloadTopicsAndTasks()
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось переименовать тему')
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleDelete(id: number) {
+    if (isGuest) {
+      onTopicsChanged(topics.filter((t) => t.id !== id))
+      if (editingId === id) {
+        setEditingId(null)
+      }
+      return
+    }
+    setSavingId(id)
+    onError('')
+    try {
+      await deleteTaskTopic(id)
+      if (editingId === id) {
+        setEditingId(null)
+      }
+      await reloadTopicsAndTasks()
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        onAuthExpired()
+        return
+      }
+      onError(err instanceof Error ? err.message : 'Не удалось удалить тему')
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  return (
+    <article className="tile topics-settings-card">
+      <p className="topics-settings-lead">
+        Темы для группировки дел и календаря. При удалении темы сами дела не удаляются — они переходят в «Без темы».
+      </p>
+
+      <form className="topics-add-form" onSubmit={(e) => void handleAdd(e)}>
+        <input
+          type="text"
+          className="task-title-input"
+          maxLength={64}
+          placeholder="Новая тема (например, Авто, Дача, Подарки)…"
+          value={draft}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" className="companion-btn is-primary" disabled={busy || !draft.trim()}>
+          <IconPlus className="btn-glyph" />
+          Добавить
+        </button>
+      </form>
+
+      {topics.length === 0 ? (
+        <p className="companion-empty">Список тем пуст. Добавьте первую тему выше.</p>
+      ) : (
+        <ul className="topics-settings-list">
+          {topics.map((topic) => {
+            const isEditing = editingId === topic.id
+            const isBusyRow = savingId === topic.id
+            return (
+              <li key={topic.id} className="topics-settings-item">
+                {isEditing ? (
+                  <form
+                    className="topics-rename-form"
+                    onSubmit={(e) => void handleSaveRename(e, topic.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setEditingId(null)
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="inline-edit-input"
+                      maxLength={64}
+                      value={editingName}
+                      disabled={isBusyRow}
+                      autoFocus
+                      onChange={(e) => setEditingName(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="companion-pill is-accent"
+                      disabled={isBusyRow || !editingName.trim()}
+                    >
+                      Сохранить
+                    </button>
+                    <button
+                      type="button"
+                      className="companion-pill"
+                      onClick={() => setEditingId(null)}
+                    >
+                      Отмена
+                    </button>
+                  </form>
+                ) : (
+                  <div className="topics-settings-row">
+                    <span className="topics-settings-name">{topic.name}</span>
+                    <div className="topics-settings-actions">
+                      <button
+                        type="button"
+                        className="task-action-btn"
+                        aria-label={`Переименовать тему ${topic.name}`}
+                        title="Переименовать"
+                        disabled={isBusyRow}
+                        onClick={() => startEdit(topic)}
+                      >
+                        <IconEdit />
+                      </button>
+                      <button
+                        type="button"
+                        className="shopping-del"
+                        aria-label={`Удалить тему ${topic.name}`}
+                        title="Удалить тему"
+                        disabled={isBusyRow}
+                        onClick={() => void handleDelete(topic.id)}
+                      >
+                        <IconClose />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </article>
   )
 }

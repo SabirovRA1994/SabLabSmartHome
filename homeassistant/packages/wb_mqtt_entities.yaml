@@ -1,0 +1,277 @@
+# Wiren Board MQTT entities exposed inside Home Assistant (for Yandex Smart Home / Alice).
+#
+# Safety rule (AGENTS.md): water-valve, leakage-mode, leakage-reset, v-out, gas,
+# and HomeState/Security are intentionally NOT exposed here.
+
+mqtt:
+  light:
+    - name: "Свет на кухне"
+      unique_id: wb_light_kitchen
+      default_entity_id: light.wb_kitchen
+      state_topic: "/devices/wb-mr6cu_74/controls/K1"
+      command_topic: "/devices/wb-mr6cu_74/controls/K1/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Подсветка рабочей зоны"
+      unique_id: wb_light_kitchen_rz
+      default_entity_id: light.wb_kitchen_rz
+      state_topic: "/devices/wb-mr6cu_74/controls/K2"
+      command_topic: "/devices/wb-mr6cu_74/controls/K2/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Свет в коридоре"
+      unique_id: wb_light_corridor
+      default_entity_id: light.wb_corridor
+      state_topic: "/devices/wb-mr6cu_74/controls/K3"
+      command_topic: "/devices/wb-mr6cu_74/controls/K3/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Бра в спальне"
+      unique_id: wb_light_bedroom_sconce
+      default_entity_id: light.wb_bedroom_sconce
+      state_topic: "/devices/wb-mr6cu_74/controls/K4"
+      command_topic: "/devices/wb-mr6cu_74/controls/K4/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Свет в спальне"
+      unique_id: wb_light_bedroom
+      default_entity_id: light.wb_bedroom
+      state_topic: "/devices/wb-mr6cu_74/controls/K6"
+      command_topic: "/devices/wb-mr6cu_74/controls/K6/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Свет в ванной"
+      unique_id: wb_light_bathroom
+      default_entity_id: light.wb_bathroom
+      state_topic: "/devices/wb-mr6cu_168/controls/K2"
+      command_topic: "/devices/wb-mr6cu_168/controls/K2/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Зеркало в ванной"
+      unique_id: wb_light_bathroom_mirror
+      default_entity_id: light.wb_bathroom_mirror
+      state_topic: "/devices/wb-mr6cu_168/controls/K3"
+      command_topic: "/devices/wb-mr6cu_168/controls/K3/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Свет в детской"
+      unique_id: wb_light_kids
+      default_entity_id: light.wb_kids
+      state_topic: "/devices/wb-mr6cu_168/controls/K5"
+      command_topic: "/devices/wb-mr6cu_168/controls/K5/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Свет в гостиной"
+      unique_id: wb_light_living
+      default_entity_id: light.wb_living
+      state_topic: "/devices/wb-mr6cu_168/controls/K6"
+      command_topic: "/devices/wb-mr6cu_168/controls/K6/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+  fan:
+    - name: "Вытяжка в ванной"
+      unique_id: wb_fan_bath_hood
+      default_entity_id: fan.wb_bath_hood
+      state_topic: "/devices/wb-mwac-v2_33/controls/Output K2"
+      command_topic: "/devices/wb-mwac-v2_33/controls/Output K2/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+  switch:
+    - name: "С наступающим"
+      unique_id: wb_scene_new_year
+      default_entity_id: switch.wb_new_year
+      state_topic: "/devices/NewYear/controls/enabled"
+      command_topic: "/devices/NewYear/controls/enabled/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+    - name: "Проветрить"
+      unique_id: wb_scene_air_out
+      default_entity_id: switch.wb_air_out
+      state_topic: "/devices/AirOut/controls/enabled"
+      command_topic: "/devices/AirOut/controls/enabled/on"
+      payload_on: "1"
+      payload_off: "0"
+      optimistic: false
+
+  climate:
+    - name: "Тёплая стена в ванной"
+      unique_id: wb_climate_floor_bath_wall
+      default_entity_id: climate.wb_floor_bath_wall
+      modes:
+        - "off"
+        - "heat"
+      mode_state_topic: "/devices/BathroomWallHeating/controls/system_mode"
+      mode_command_topic: "zigbee2mqtt/BathroomWallHeating/set"
+      mode_command_template: '{"system_mode":"{{ value }}"}'
+      temperature_state_topic: "/devices/BathroomWallHeating/controls/current_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/BathroomWallHeating/set"
+      temperature_command_template: '{"current_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/BathroomWallHeating/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else ('idle' if value == 'idle' else 'off') }}"
+      min_temp: 5
+      max_temp: 40
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+    - name: "Тёплый пол в ванной"
+      unique_id: wb_climate_floor_bath
+      default_entity_id: climate.wb_floor_bath
+      modes:
+        - "off"
+        - "heat"
+      mode_state_topic: "/devices/BathroomFloorHeating/controls/system_mode"
+      mode_command_topic: "zigbee2mqtt/BathroomFloorHeating/set"
+      mode_command_template: '{"system_mode":"{{ value }}"}'
+      temperature_state_topic: "/devices/BathroomFloorHeating/controls/current_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/BathroomFloorHeating/set"
+      temperature_command_template: '{"current_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/BathroomFloorHeating/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else ('idle' if value == 'idle' else 'off') }}"
+      min_temp: 5
+      max_temp: 40
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+    - name: "Тёплый пол в коридоре"
+      unique_id: wb_climate_floor_hall
+      default_entity_id: climate.wb_floor_hall
+      modes:
+        - "off"
+        - "heat"
+      mode_state_topic: "/devices/HallFloorHeating/controls/system_mode"
+      mode_command_topic: "zigbee2mqtt/HallFloorHeating/set"
+      mode_command_template: '{"system_mode":"{{ value }}"}'
+      temperature_state_topic: "/devices/HallFloorHeating/controls/current_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/HallFloorHeating/set"
+      temperature_command_template: '{"current_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/HallFloorHeating/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else ('idle' if value == 'idle' else 'off') }}"
+      min_temp: 5
+      max_temp: 40
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+    - name: "Радиатор в спальне"
+      unique_id: wb_climate_trv_bedroom
+      default_entity_id: climate.wb_trv_bedroom
+      modes:
+        - "heat"
+      mode_state_topic: "/devices/BedroomThermostaticValve/controls/occupied_heating_setpoint"
+      mode_state_template: "heat"
+      current_temperature_topic: "/devices/BedroomThermostaticValve/controls/local_temperature"
+      temperature_state_topic: "/devices/BedroomThermostaticValve/controls/occupied_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/BedroomThermostaticValve/set"
+      temperature_command_template: '{"occupied_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/BedroomThermostaticValve/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else 'idle' }}"
+      min_temp: 4
+      max_temp: 35
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+    - name: "Радиатор в детской"
+      unique_id: wb_climate_trv_kids
+      default_entity_id: climate.wb_trv_kids
+      modes:
+        - "heat"
+      mode_state_topic: "/devices/ChildroomThermostaticValve/controls/occupied_heating_setpoint"
+      mode_state_template: "heat"
+      current_temperature_topic: "/devices/ChildroomThermostaticValve/controls/local_temperature"
+      temperature_state_topic: "/devices/ChildroomThermostaticValve/controls/occupied_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/ChildroomThermostaticValve/set"
+      temperature_command_template: '{"occupied_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/ChildroomThermostaticValve/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else 'idle' }}"
+      min_temp: 4
+      max_temp: 35
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+    - name: "Радиатор на кухне"
+      unique_id: wb_climate_trv_kitchen
+      default_entity_id: climate.wb_trv_kitchen
+      modes:
+        - "heat"
+      mode_state_topic: "/devices/KitchenThermostaticValve/controls/occupied_heating_setpoint"
+      mode_state_template: "heat"
+      current_temperature_topic: "/devices/KitchenThermostaticValve/controls/local_temperature"
+      temperature_state_topic: "/devices/KitchenThermostaticValve/controls/occupied_heating_setpoint"
+      temperature_command_topic: "zigbee2mqtt/KitchenThermostaticValve/set"
+      temperature_command_template: '{"occupied_heating_setpoint":{{ value }}}'
+      action_topic: "/devices/KitchenThermostaticValve/controls/running_state"
+      action_template: "{{ 'heating' if value == 'heat' else 'idle' }}"
+      min_temp: 4
+      max_temp: 35
+      temp_step: 0.5
+      precision: 0.5
+      temperature_unit: "C"
+
+  sensor:
+    - name: "Температура в спальне (WB)"
+      unique_id: wb_bedroom_temperature
+      default_entity_id: sensor.wb_bedroom_temperature
+      state_topic: "/devices/wb-msw-v4_212/controls/Temperature"
+      device_class: temperature
+      unit_of_measurement: "°C"
+
+    - name: "Влажность в спальне (WB)"
+      unique_id: wb_bedroom_humidity
+      default_entity_id: sensor.wb_bedroom_humidity
+      state_topic: "/devices/wb-msw-v4_212/controls/Humidity"
+      device_class: humidity
+      unit_of_measurement: "%"
+
+    - name: "CO2 в спальне (WB)"
+      unique_id: wb_bedroom_co2
+      default_entity_id: sensor.wb_bedroom_co2
+      state_topic: "/devices/wb-msw-v4_212/controls/CO2"
+      device_class: carbon_dioxide
+      unit_of_measurement: "ppm"
+
+    - name: "Температура в гостиной (WB)"
+      unique_id: wb_living_temperature
+      default_entity_id: sensor.wb_living_temperature
+      state_topic: "/devices/wb-msw-v4_239/controls/Temperature"
+      device_class: temperature
+      unit_of_measurement: "°C"
+
+    - name: "Влажность в гостиной (WB)"
+      unique_id: wb_living_humidity
+      default_entity_id: sensor.wb_living_humidity
+      state_topic: "/devices/wb-msw-v4_239/controls/Humidity"
+      device_class: humidity
+      unit_of_measurement: "%"
+
+    - name: "CO2 в гостиной (WB)"
+      unique_id: wb_living_co2
+      default_entity_id: sensor.wb_living_co2
+      state_topic: "/devices/wb-msw-v4_239/controls/CO2"
+      device_class: carbon_dioxide
+      unit_of_measurement: "ppm"
