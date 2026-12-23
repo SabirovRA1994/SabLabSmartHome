@@ -68,6 +68,9 @@ export function explainApiFailure(
   if (status === 404) {
     return 'API не найден (404). Проверьте прокси /api.'
   }
+  if (status === 400 && code) {
+    return code
+  }
   if (!status) {
     return 'Нет связи с сервером'
   }
@@ -501,6 +504,13 @@ export async function deleteNote(id: number): Promise<void> {
   await requestJson<void>(`/api/v1/notes/${id}`, { method: 'DELETE' })
 }
 
+export type TaskTopic = {
+  id: number
+  name: string
+  sortOrder: number
+  createdAt: string | null
+}
+
 export type HouseholdTask = {
   id: number
   title: string
@@ -509,8 +519,34 @@ export type HouseholdTask = {
   createdByUserId: number | null
   source: string
   dueDate: string | null
+  topicId: number | null
+  topicName: string | null
   createdAt: string | null
   doneAt: string | null
+}
+
+export function fetchTaskTopics(): Promise<TaskTopic[]> {
+  return requestJson<TaskTopic[]>('/api/v1/tasks/topics')
+}
+
+export function createTaskTopic(name: string): Promise<TaskTopic> {
+  return requestJson<TaskTopic>('/api/v1/tasks/topics', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function renameTaskTopic(id: number, name: string): Promise<TaskTopic> {
+  return requestJson<TaskTopic>(`/api/v1/tasks/topics/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+}
+
+export async function deleteTaskTopic(id: number): Promise<void> {
+  await requestJson<void>(`/api/v1/tasks/topics/${id}`, { method: 'DELETE' })
 }
 
 export function fetchTasks(limit = 100): Promise<HouseholdTask[]> {
@@ -521,6 +557,7 @@ export function createTask(
   title: string,
   createdByUserId?: number,
   dueDate?: string | null,
+  topicId?: number | null,
 ): Promise<HouseholdTask> {
   return requestJson<HouseholdTask>('/api/v1/tasks', {
     method: 'POST',
@@ -530,6 +567,7 @@ export function createTask(
       createdByUserId,
       source: 'panel',
       dueDate: dueDate || null,
+      topicId: topicId ?? null,
     }),
   })
 }
@@ -539,6 +577,8 @@ export function updateTask(
   title: string,
   dueDate?: string | null,
   updateDueDate = false,
+  topicId?: number | null,
+  updateTopic = false,
 ): Promise<HouseholdTask> {
   return requestJson<HouseholdTask>(`/api/v1/tasks/${id}`, {
     method: 'PATCH',
@@ -547,6 +587,8 @@ export function updateTask(
       title,
       dueDate: updateDueDate ? dueDate || null : undefined,
       updateDueDate,
+      topicId: updateTopic ? (topicId ?? null) : undefined,
+      updateTopic,
     }),
   })
 }

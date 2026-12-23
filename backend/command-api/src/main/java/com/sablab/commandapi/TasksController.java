@@ -21,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TasksController {
 
   private final TasksService tasks;
+  private final TaskTopicService topics;
 
-  public TasksController(TasksService tasks) {
+  public TasksController(TasksService tasks, TaskTopicService topics) {
     this.tasks = tasks;
+    this.topics = topics;
   }
 
   public record CreateTaskRequest(
@@ -32,13 +34,17 @@ public class TasksController {
       Long createdByUserId,
       Long telegramUserId,
       String source,
-      String dueDate) {}
+      String dueDate,
+      Long topicId) {}
 
   public record ToggleTaskRequest(Boolean done) {}
 
   public record UpdateDueDateRequest(String dueDate) {}
 
-  public record UpdateTaskRequest(String title, String dueDate, Boolean updateDueDate) {}
+  public record UpdateTaskRequest(
+      String title, String dueDate, Boolean updateDueDate, Long topicId, Boolean updateTopic) {}
+
+  public record TopicNameRequest(String name) {}
 
   @GetMapping
   public List<TasksService.HouseholdTask> list(@RequestParam(defaultValue = "100") int limit) {
@@ -61,7 +67,8 @@ public class TasksController {
             body.telegramUserId(),
             resolveActor(request),
             source,
-            TasksService.parseDueDate(body.dueDate()));
+            TasksService.parseDueDate(body.dueDate()),
+            body.topicId());
     return ResponseEntity.status(HttpStatus.CREATED).body(created);
   }
 
@@ -78,7 +85,14 @@ public class TasksController {
       throw new IllegalArgumentException("Request body required");
     }
     boolean changeDueDate = Boolean.TRUE.equals(body.updateDueDate()) || body.dueDate() != null;
-    return tasks.update(id, body.title(), TasksService.parseDueDate(body.dueDate()), changeDueDate);
+    boolean changeTopic = Boolean.TRUE.equals(body.updateTopic()) || body.topicId() != null;
+    return tasks.update(
+        id,
+        body.title(),
+        TasksService.parseDueDate(body.dueDate()),
+        changeDueDate,
+        body.topicId(),
+        changeTopic);
   }
 
   @PostMapping("/{id}/due-date")
@@ -95,6 +109,34 @@ public class TasksController {
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> delete(@PathVariable long id) {
     tasks.delete(id);
+    return ResponseEntity.noContent().build();
+  }
+
+  @GetMapping("/topics")
+  public List<TaskTopicService.TaskTopic> listTopics() {
+    return topics.list();
+  }
+
+  @PostMapping("/topics")
+  public ResponseEntity<TaskTopicService.TaskTopic> createTopic(@RequestBody TopicNameRequest body) {
+    if (body == null) {
+      throw new IllegalArgumentException("Request body required");
+    }
+    return ResponseEntity.status(HttpStatus.CREATED).body(topics.create(body.name()));
+  }
+
+  @PatchMapping("/topics/{id}")
+  public TaskTopicService.TaskTopic renameTopic(
+      @PathVariable long id, @RequestBody TopicNameRequest body) {
+    if (body == null) {
+      throw new IllegalArgumentException("Request body required");
+    }
+    return topics.rename(id, body.name());
+  }
+
+  @DeleteMapping("/topics/{id}")
+  public ResponseEntity<Void> deleteTopic(@PathVariable long id) {
+    topics.delete(id);
     return ResponseEntity.noContent().build();
   }
 

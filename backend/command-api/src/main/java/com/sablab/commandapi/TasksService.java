@@ -21,10 +21,12 @@ public class TasksService {
 
   private final JdbcTemplate jdbc;
   private final FamilyUserService users;
+  private final TaskTopicService topics;
 
-  public TasksService(JdbcTemplate jdbc, FamilyUserService users) {
+  public TasksService(JdbcTemplate jdbc, FamilyUserService users, TaskTopicService topics) {
     this.jdbc = jdbc;
     this.users = users;
+    this.topics = topics;
   }
 
   public record HouseholdTask(
@@ -35,6 +37,8 @@ public class TasksService {
       Long createdByUserId,
       String source,
       LocalDate dueDate,
+      Long topicId,
+      String topicName,
       Instant createdAt,
       Instant doneAt) {}
 
@@ -42,9 +46,11 @@ public class TasksService {
     int safeLimit = Math.max(1, Math.min(limit, 200));
     return jdbc.query(
         """
-        SELECT id, title, done, created_by, created_by_user_id, source, due_date, created_at, done_at
-        FROM household_tasks
-        ORDER BY done ASC, due_date ASC NULLS LAST, created_at DESC, id DESC
+        SELECT t.id, t.title, t.done, t.created_by, t.created_by_user_id, t.source,
+               t.due_date, t.topic_id, tt.name AS topic_name, t.created_at, t.done_at
+        FROM household_tasks t
+        LEFT JOIN task_topics tt ON tt.id = t.topic_id
+        ORDER BY t.done ASC, t.due_date ASC NULLS LAST, t.created_at DESC, t.id DESC
         LIMIT ?
         """,
         this::mapTask,
@@ -55,9 +61,11 @@ public class TasksService {
     List<HouseholdTask> rows =
         jdbc.query(
             """
-            SELECT id, title, done, created_by, created_by_user_id, source, due_date, created_at, done_at
-            FROM household_tasks
-            WHERE id = ?
+            SELECT t.id, t.title, t.done, t.created_by, t.created_by_user_id, t.source,
+                   t.due_date, t.topic_id, tt.name AS topic_name, t.created_at, t.done_at
+            FROM household_tasks t
+            LEFT JOIN task_topics tt ON tt.id = t.topic_id
+            WHERE t.id = ?
             """,
             this::mapTask,
             id);
@@ -86,13 +94,17 @@ public class TasksService {
       Long telegramUserId,
       String fallbackActor,
       String source,
-      LocalDate dueDate) {
+      LocalDate dueDate,
+      Long topicId) {
     String cleanTitle = title == null ? "" : title.trim();
     if (cleanTitle.isEmpty()) {
       throw new IllegalArgumentException("Task title is required");
     }
     if (cleanTitle.length() > 300) {
       cleanTitle = cleanTitle.substring(0, 300);
+    }
+    if (topicId != null) {
+      topics.getById(topicId);
     }
     FamilyUserService.ResolvedActor actor =
         users.resolveActor(createdByUserId, telegramUserId, createdBy, fallbackActor);
@@ -105,8 +117,8 @@ public class TasksService {
           PreparedStatement ps =
               con.prepareStatement(
                   """
-                  INSERT INTO household_tasks (title, done, created_by, created_by_user_id, source, due_date)
-                  VALUES (?, FALSE, ?, ?, ?, ?)
+                  INSERT INTO household_tasks (title, done, created_by, created_by_user_id, source, due_date, topic_id)
+                  VALUES (?, FALSE, ?, ?, ?, ?, ?)
                   """,
                   new String[] {"id"});
           ps.setString(1, finalTitle);
@@ -122,6 +134,11 @@ public class TasksService {
           } else {
             ps.setNull(5, Types.DATE);
           }
+          if (topicId != null) {
+            ps.setLong(6, topicId);
+          } else {
+            ps.setNull(6, Types.BIGINT);
+          }
           return ps;
         },
         kh);
@@ -133,7 +150,13 @@ public class TasksService {
   }
 
   @Transactional
-  public HouseholdTask update(long id, String title, LocalDate dueDate, boolean updateDueDate) {
+  public HouseholdTask update(
+      long id,
+      String title,
+      LocalDate dueDate,
+      boolean updateDueDate,
+      Long topicId,
+      boolean updateTopic) {
     HouseholdTask existing = getById(id);
     String nextTitle = existing.title();
     if (title != null) {
@@ -146,20 +169,36 @@ public class TasksService {
       }
       nextTitle = cleanTitle;
     }
-    if (updateDueDate) {
-      if (dueDate != null) {
-        jdbc.update(
-            "UPDATE household_tasks SET title = ?, due_date = ? WHERE id = ?",
-            nextTitle,
-            Date.valueOf(dueDate),
-            id);
-      } else {
-        jdbc.update(
-            "UPDATE household_tasks SET title = ?, due_date = NULL WHERE id = ?", nextTitle, id);
+    LocalDate nextDueDate = updateDueDate ? dueDate : existing.dueDate();
+    Long nextTopicId = existing.topicId();
+    if (updateTopic) {
+      if (topicId != null) {
+        topics.getById(topicId);
       }
-    } else {
-      jdbc.update("UPDATE household_tasks SET title = ? WHERE id = ?", nextTitle, id);
+      nextTopicId = topicId;
     }
+    final String finalTitle = nextTitle;
+    final LocalDate finalDue = nextDueDate;
+    final Long finalTopicId = nextTopicId;
+    jdbc.update(
+        con -> {
+          PreparedStatement ps =
+              con.prepareStatement(
+                  "UPDATE household_tasks SET title = ?, due_date = ?, topic_id = ? WHERE id = ?");
+          ps.setString(1, finalTitle);
+          if (finalDue != null) {
+            ps.setDate(2, Date.valueOf(finalDue));
+          } else {
+            ps.setNull(2, Types.DATE);
+          }
+          if (finalTopicId != null) {
+            ps.setLong(3, finalTopicId);
+          } else {
+            ps.setNull(3, Types.BIGINT);
+          }
+          ps.setLong(4, id);
+          return ps;
+        });
     return getById(id);
   }
 
@@ -207,6 +246,9 @@ public class TasksService {
     long uid = rs.getLong("created_by_user_id");
     Long userId = rs.wasNull() ? null : uid;
     Date due = rs.getDate("due_date");
+    long tid = rs.getLong("topic_id");
+    Long topicId = rs.wasNull() ? null : tid;
+    String topicName = rs.getString("topic_name");
     Timestamp createdTs = rs.getTimestamp("created_at");
     Timestamp doneTs = rs.getTimestamp("done_at");
     return new HouseholdTask(
@@ -217,6 +259,8 @@ public class TasksService {
         userId,
         rs.getString("source"),
         due == null ? null : due.toLocalDate(),
+        topicId,
+        topicName,
         createdTs == null ? null : createdTs.toInstant(),
         doneTs == null ? null : doneTs.toInstant());
   }

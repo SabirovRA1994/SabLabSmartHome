@@ -10,6 +10,7 @@ import type {
   ShoppingListHeader,
   ShoppingOverview,
   Snapshot,
+  TaskTopic,
   TrashStatus,
 } from './api'
 
@@ -261,6 +262,16 @@ function guestIsoDate(offsetDays: number): string {
   return `${y}-${m}-${day}`
 }
 
+export function createGuestTaskTopics(): TaskTopic[] {
+  const now = new Date().toISOString()
+  return [
+    { id: 1, name: 'Личные', sortOrder: 10, createdAt: now },
+    { id: 2, name: 'Ремонт', sortOrder: 20, createdAt: now },
+    { id: 3, name: 'Умный дом', sortOrder: 30, createdAt: now },
+    { id: 4, name: 'Дом и быт', sortOrder: 40, createdAt: now },
+  ]
+}
+
 export function createGuestTasks(): HouseholdTask[] {
   const now = new Date().toISOString()
   return [
@@ -272,6 +283,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 1,
       source: 'demo',
       dueDate: null,
+      topicId: 3,
+      topicName: 'Умный дом',
       createdAt: now,
       doneAt: null,
     },
@@ -283,6 +296,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 2,
       source: 'demo',
       dueDate: null,
+      topicId: 4,
+      topicName: 'Дом и быт',
       createdAt: now,
       doneAt: null,
     },
@@ -294,6 +309,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 1,
       source: 'demo',
       dueDate: null,
+      topicId: 3,
+      topicName: 'Умный дом',
       createdAt: now,
       doneAt: now,
     },
@@ -305,6 +322,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 1,
       source: 'demo',
       dueDate: guestIsoDate(0),
+      topicId: 4,
+      topicName: 'Дом и быт',
       createdAt: now,
       doneAt: null,
     },
@@ -316,6 +335,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 2,
       source: 'demo',
       dueDate: guestIsoDate(1),
+      topicId: 1,
+      topicName: 'Личные',
       createdAt: now,
       doneAt: null,
     },
@@ -327,6 +348,8 @@ export function createGuestTasks(): HouseholdTask[] {
       createdByUserId: 2,
       source: 'demo',
       dueDate: guestIsoDate(3),
+      topicId: 2,
+      topicName: 'Ремонт',
       createdAt: now,
       doneAt: null,
     },

@@ -5,6 +5,7 @@ import {
   fetchShoppingOverview,
   fetchSnapshot,
   fetchTasks,
+  fetchTaskTopics,
   fetchTrashStatus,
   fetchUsers,
   formatFlag,
@@ -24,6 +25,7 @@ import {
   type SensorState,
   type ShoppingOverview,
   type Snapshot,
+  type TaskTopic,
   type TrashStatus,
   type VoiceCommandResult,
 } from './api'
@@ -32,6 +34,7 @@ import {
   NotesPage,
   ShoppingPage,
   TasksPage,
+  TaskTopicsSettingsCard,
   TrashDoorAlertModal,
   playTrashChime,
 } from './CompanionBlocks'
@@ -40,6 +43,7 @@ import {
   createEmptyGuestOverrides,
   createGuestShoppingOverview,
   createGuestTasks,
+  createGuestTaskTopics,
   createGuestTrash,
   createGuestUsers,
   hasGuestOverrides,
@@ -424,6 +428,7 @@ function App() {
   })
   const [shoppingOverview, setShoppingOverview] = useState<ShoppingOverview | null>(null)
   const [tasks, setTasks] = useState<HouseholdTask[]>([])
+  const [taskTopics, setTaskTopics] = useState<TaskTopic[]>([])
   const [trash, setTrash] = useState<TrashStatus | null>(null)
   const [trashDoorBannerOpen, setTrashDoorBannerOpen] = useState(false)
   const lastSeenRemindedAt = useRef<string | null>(null)
@@ -516,6 +521,7 @@ function App() {
       setSelectedUserId(demoUsers[0]?.id)
       setShoppingOverview(createGuestShoppingOverview())
       setTasks(createGuestTasks())
+      setTaskTopics(createGuestTaskTopics())
       setTrash(createGuestTrash())
       return
     }
@@ -624,14 +630,23 @@ function App() {
 
       // Companion state (PostgreSQL) — kept isolated so hardware controls stay resilient
       try {
-        const [shopData, tasksData, trashData] = await Promise.all([
+        const [shopData, tasksData, topicsData, trashData] = await Promise.all([
           fetchShoppingOverview(),
           fetchTasks(),
+          fetchTaskTopics().catch((err: unknown) => {
+            if (err instanceof AuthRequiredError) {
+              throw err
+            }
+            return null
+          }),
           fetchTrashStatus(),
         ])
         if (!cancelled) {
           setShoppingOverview(shopData)
           setTasks(tasksData)
+          if (topicsData !== null) {
+            setTaskTopics(topicsData)
+          }
           setTrash(trashData)
         }
       } catch (err) {
@@ -1083,6 +1098,38 @@ function App() {
       }
       setToast(err instanceof Error ? err.message : 'Не удалось обновить статус мусора')
     }
+  }
+
+  function handleTaskTopicsChanged(nextTopics: TaskTopic[]) {
+    setTaskTopics(nextTopics)
+    if (isGuest) {
+      const byId = new Map(nextTopics.map((t) => [t.id, t.name]))
+      setTasks((current) =>
+        current.map((task) => {
+          if (task.topicId == null) {
+            return task
+          }
+          const matchedName = byId.get(task.topicId)
+          if (matchedName === undefined) {
+            return { ...task, topicId: null, topicName: null }
+          }
+          return matchedName === task.topicName ? task : { ...task, topicName: matchedName }
+        }),
+      )
+    }
+  }
+
+  function handleRefreshTasks() {
+    if (isGuest) {
+      return
+    }
+    void fetchTasks()
+      .then((next) => setTasks(next))
+      .catch((err: unknown) => {
+        if (err instanceof AuthRequiredError) {
+          setUser(null)
+        }
+      })
   }
 
   async function handleHomeToggleTask(task: HouseholdTask) {
@@ -1549,11 +1596,16 @@ function App() {
         ) : page === 'tasks' ? (
           <TasksPage
             tasks={tasks}
+            topics={taskTopics}
             users={familyUsers}
             selectedUserId={selectedUserId}
             isGuest={isGuest}
             tab={tasksTab}
             onTabChange={setTasksTab}
+            onOpenTopicsSettings={() => {
+              setSystemTab('settings')
+              setPage('system')
+            }}
             onSelectUser={handleSelectFamilyUser}
             onTasksChanged={setTasks}
             onAuthExpired={() => setUser(null)}
@@ -1575,6 +1627,12 @@ function App() {
             snapshot={snapshot}
             busy={busy}
             onToggle={toggleRelay}
+            taskTopics={taskTopics}
+            isGuest={isGuest}
+            onTaskTopicsChanged={handleTaskTopicsChanged}
+            onTasksRefresh={handleRefreshTasks}
+            onAuthExpired={() => setUser(null)}
+            onError={setToast}
           />
         )}
         {voicePhase !== 'idle' || voiceResult ? (
@@ -3980,12 +4038,24 @@ function SystemPage({
   snapshot,
   busy,
   onToggle,
+  taskTopics,
+  isGuest,
+  onTaskTopicsChanged,
+  onTasksRefresh,
+  onAuthExpired,
+  onError,
 }: {
   tab: SystemTab
   onTab: (tab: SystemTab) => void
   snapshot: Snapshot | null
   busy: Record<string, boolean>
   onToggle: (id: string, next: boolean) => void
+  taskTopics: TaskTopic[]
+  isGuest: boolean
+  onTaskTopicsChanged: (next: TaskTopic[]) => void
+  onTasksRefresh: () => void
+  onAuthExpired: () => void
+  onError: (msg: string) => void
 }) {
   const valveOn = snapshot?.relays['water-valve']?.on ?? false
   const leakMode = snapshot?.relays['leakage-mode']?.on ?? false
@@ -4233,6 +4303,18 @@ function SystemPage({
         </>
       ) : (
         <>
+        <section className="block">
+          <h2>Темы дел</h2>
+          <TaskTopicsSettingsCard
+            topics={taskTopics}
+            isGuest={isGuest}
+            onTopicsChanged={onTaskTopicsChanged}
+            onTasksRefresh={onTasksRefresh}
+            onAuthExpired={onAuthExpired}
+            onError={onError}
+          />
+        </section>
+
         <section className="block">
           <h2>Автоматизация</h2>
           <div className="manuals-grid">
