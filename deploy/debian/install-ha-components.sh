@@ -7,15 +7,12 @@ CFG="${SABLAB_HA_CONFIG:-/opt/homeassistant/config}"
 mkdir -p "${CFG}/custom_components" "${CFG}/packages" "${CFG}/.storage"
 if [[ ! -f "${CFG}/configuration.yaml" ]]; then
   cp "${ROOT}/homeassistant/configuration.yaml" "${CFG}/configuration.yaml"
-elif ! grep -q '^http:' "${CFG}/configuration.yaml"; then
-  cat >> "${CFG}/configuration.yaml" <<'EOF'
-
-http:
-  use_x_forwarded_for: true
-  trusted_proxies:
-    - 127.0.0.1
-    - ::1
-EOF
+fi
+if [[ -n "${ALICE_EXTERNAL_URL:-}" ]] && ! grep -q 'external_url:' "${CFG}/configuration.yaml"; then
+  sed -i "/time_zone:/a\\  external_url: \"${ALICE_EXTERNAL_URL}\"" "${CFG}/configuration.yaml"
+fi
+if [[ -n "${HA_INTERNAL_URL:-}" ]] && ! grep -q 'internal_url:' "${CFG}/configuration.yaml"; then
+  sed -i "/time_zone:/a\\  internal_url: \"${HA_INTERNAL_URL}\"" "${CFG}/configuration.yaml"
 fi
 cp -a "${ROOT}/homeassistant/packages/." "${CFG}/packages/"
 rm -rf "${CFG}/custom_components/asp100"
