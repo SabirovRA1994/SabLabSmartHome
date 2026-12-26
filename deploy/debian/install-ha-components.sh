@@ -15,6 +15,18 @@ if [[ -n "${HA_INTERNAL_URL:-}" ]] && ! grep -q 'internal_url:' "${CFG}/configur
   sed -i "/time_zone:/a\\  internal_url: \"${HA_INTERNAL_URL}\"" "${CFG}/configuration.yaml"
 fi
 cp -a "${ROOT}/homeassistant/packages/." "${CFG}/packages/"
+if [[ -f "${CFG}/packages/pc_wol_mqtt.yaml" ]]; then
+  if [[ -n "${PC_WOL_MAC:-}" && -n "${PC_WOL_IP:-}" ]]; then
+    pc_wol_broadcast="${PC_WOL_BROADCAST:-255.255.255.255}"
+    sed -i \
+      -e "s|__PC_WOL_MAC__|${PC_WOL_MAC}|g" \
+      -e "s|__PC_WOL_IP__|${PC_WOL_IP}|g" \
+      -e "s|__PC_WOL_BROADCAST__|${pc_wol_broadcast}|g" \
+      "${CFG}/packages/pc_wol_mqtt.yaml"
+  else
+    rm -f "${CFG}/packages/pc_wol_mqtt.yaml"
+  fi
+fi
 rm -rf "${CFG}/custom_components/asp100"
 cp -a "${ROOT}/homeassistant/custom_components/asp100" "${CFG}/custom_components/asp100"
 

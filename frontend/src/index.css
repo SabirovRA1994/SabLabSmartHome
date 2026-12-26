@@ -3635,6 +3635,101 @@ button.tile:disabled {
   white-space: nowrap;
 }
 
+.tile.pc-wol-card {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: row;
+  flex-direction: row;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  min-height: 0;
+  width: 100%;
+  padding: 0.95rem 1.05rem;
+  text-align: left;
+}
+
+.pc-wol-main {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex: 1 1 16rem;
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin-right: 0.75rem;
+}
+
+.pc-wol-main .tile-icon {
+  margin-right: 0.75rem;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+
+.pc-wol-copy {
+  min-width: 0;
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+}
+
+.pc-wol-title-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.pc-wol-title-row h3 {
+  margin: 0 0.55rem 0.1rem 0;
+  font-size: 1.02rem;
+  font-weight: 600;
+}
+
+.pc-wol-badge {
+  display: inline-block;
+  padding: 0.12rem 0.52rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pc-wol-badge.is-online {
+  border-color: rgba(124, 184, 152, 0.55);
+  background: rgba(124, 184, 152, 0.18);
+  color: #b7dfc7;
+}
+
+.pc-wol-badge.is-waking {
+  border-color: rgba(196, 163, 90, 0.58);
+  background: rgba(196, 163, 90, 0.18);
+  color: var(--accent);
+}
+
+.pc-wol-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  margin-top: 0.35rem;
+}
+
+.pc-wol-actions > *:not(:last-child) {
+  margin-right: 0.45rem;
+}
+
 .tile.topics-settings-card {
   min-height: 0;
   width: 100%;
@@ -4996,6 +5091,7 @@ button.tile:disabled {
   .tile.manual-card,
   .tile.home-agenda-card,
   .tile.note-card,
+  .tile.pc-wol-card,
   .tile.topics-settings-card {
     min-height: 0;
   }
