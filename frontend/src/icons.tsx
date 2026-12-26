@@ -434,3 +434,12 @@ export function IconEdit(props: IconProps) {
     </Svg>
   )
 }
+
+export function IconDesktop(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3.5" y="4.5" width="17" height="11.5" rx="2" />
+      <path d="M9 19.5h6M12 16v3.5" />
+    </Svg>
+  )
+}

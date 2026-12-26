@@ -62,6 +62,7 @@ import {
   IconCheck,
   IconClose,
   IconCo2,
+  IconDesktop,
   IconDrop,
   IconFan,
   IconFloor,
@@ -844,6 +845,10 @@ function App() {
       if (id === 'leakage-reset') {
         applyGuestRelayState([{ id: 'leakage-mode', next: false }])
         void writeSensor('leak-bath', 'false')
+        return
+      }
+      if (id === 'pc-wake') {
+        void writeSensor('pc-online', '1')
         return
       }
       if (id === 'air-out') {
@@ -4032,6 +4037,116 @@ function Metric({
   )
 }
 
+function PcWolCard({
+  snapshot,
+  busy,
+  onWake,
+}: {
+  snapshot: Snapshot | null
+  busy: boolean
+  onWake: () => void
+}) {
+  const raw = (snapshot?.sensors['pc-online']?.value ?? '').trim()
+  const known = raw !== ''
+  const online = known && isActive(raw)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [cooldownUntil, setCooldownUntil] = useState(0)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) {
+      return
+    }
+    const timer = window.setInterval(() => {
+      const t = Date.now()
+      setNowMs(t)
+      if (t >= cooldownUntil) {
+        setCooldownUntil(0)
+      }
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [cooldownUntil])
+
+  const remainingSec = !online && cooldownUntil > nowMs ? Math.ceil((cooldownUntil - nowMs) / 1000) : 0
+  const waking = remainingSec > 0
+  const showConfirm = confirmOpen && !online && !waking
+
+  function handleConfirmWake() {
+    setConfirmOpen(false)
+    const now = Date.now()
+    setNowMs(now)
+    setCooldownUntil(now + 15_000)
+    onWake()
+  }
+
+  return (
+    <article className={online ? 'tile pc-wol-card is-on' : 'tile pc-wol-card'}>
+      <div className="pc-wol-main">
+        <span className={online ? 'tile-icon is-on' : 'tile-icon'}>
+          <IconDesktop />
+        </span>
+        <div className="pc-wol-copy">
+          <div className="pc-wol-title-row">
+            <h3>Домашний ПК</h3>
+            <span
+              className={
+                online
+                  ? 'pc-wol-badge is-online'
+                  : waking
+                    ? 'pc-wol-badge is-waking'
+                    : 'pc-wol-badge'
+              }
+            >
+              {online ? 'В сети' : waking ? 'Запуск…' : known ? 'Выключен' : 'Нет данных'}
+            </span>
+          </div>
+          <p className="tile-meta">
+            {online
+              ? 'Компьютер включён и отвечает по локальной сети'
+              : waking
+                ? `Wake-on-LAN пакет отправлен · ждём запуск (${remainingSec} с)`
+                : known
+                  ? 'Отправит Magic Packet через Home Assistant (без retain)'
+                  : 'Статус появится после синхронизации Home Assistant с MQTT'}
+          </p>
+        </div>
+      </div>
+
+      <div className="pc-wol-actions">
+        {showConfirm ? (
+          <>
+            <button
+              type="button"
+              className="companion-btn is-primary"
+              disabled={busy}
+              onClick={handleConfirmWake}
+            >
+              Да, включить
+            </button>
+            <button
+              type="button"
+              className="companion-btn"
+              disabled={busy}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Отмена
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className={online || waking ? 'companion-btn' : 'companion-btn is-primary'}
+            disabled={busy || online || waking}
+            onClick={() => setConfirmOpen(true)}
+          >
+            {online ? 'ПК в сети' : waking ? `Отправлено (${remainingSec} с)` : 'Включить ПК'}
+          </button>
+        )}
+      </div>
+    </article>
+  )
+}
+
 function SystemPage({
   tab,
   onTab,
@@ -4303,6 +4418,15 @@ function SystemPage({
         </>
       ) : (
         <>
+        <section className="block">
+          <h2>Компьютер</h2>
+          <PcWolCard
+            snapshot={snapshot}
+            busy={Boolean(busy['pc-wake'])}
+            onWake={() => onToggle('pc-wake', true)}
+          />
+        </section>
+
         <section className="block">
           <h2>Темы дел</h2>
           <TaskTopicsSettingsCard

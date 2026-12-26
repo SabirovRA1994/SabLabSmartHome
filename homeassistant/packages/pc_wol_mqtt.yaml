@@ -1,0 +1,58 @@
+# SabLab PC Wake-on-LAN + online status bridge <-> Wiren Board MQTT.
+#
+# Placeholders __PC_WOL_MAC__, __PC_WOL_IP__, __PC_WOL_BROADCAST__ are populated
+# from .env (PC_WOL_MAC, PC_WOL_IP, PC_WOL_BROADCAST) by deploy/debian/install-ha-components.sh.
+# If PC_WOL_MAC / PC_WOL_IP are empty in .env, this package is not installed into HA config.
+
+wake_on_lan:
+
+command_line:
+  - binary_sensor:
+      name: "SabLab PC Online"
+      unique_id: sablab_pc_online
+      command: >-
+        (ping -c 1 -W 1 __PC_WOL_IP__ >/dev/null 2>&1
+        || nc -z -w 1 __PC_WOL_IP__ 21118 >/dev/null 2>&1)
+        && echo ON || echo OFF
+      device_class: connectivity
+      payload_on: "ON"
+      payload_off: "OFF"
+      scan_interval: 15
+      command_timeout: 5
+
+automation:
+  - id: sablab_pc_wol_mqtt_command
+    alias: SabLab PC Wake-on-LAN (MQTT command)
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: mqtt
+        topic: /devices/SabLabPC/controls/wake/on
+        payload: "1"
+    actions:
+      - action: wake_on_lan.send_magic_packet
+        data:
+          mac: "__PC_WOL_MAC__"
+          broadcast_address: "__PC_WOL_BROADCAST__"
+      - delay:
+          seconds: 5
+
+  - id: sablab_pc_online_to_mqtt
+    alias: SabLab PC online status to MQTT
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.sablab_pc_online
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - condition: template
+        value_template: "{{ states('binary_sensor.sablab_pc_online') in ['on', 'off'] }}"
+      - action: mqtt.publish
+        data:
+          topic: /devices/SabLabPC/controls/online
+          payload: "{{ '1' if is_state('binary_sensor.sablab_pc_online', 'on') else '0' }}"
+          retain: true

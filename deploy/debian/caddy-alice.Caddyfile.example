@@ -1,15 +1,15 @@
 # Snippet to append to /etc/caddy/Caddyfile on sablab-srv for Yandex Smart Home (Direct).
 #
 # DNS requirement (Cloudflare):
-#   A  alice.sablab.uk -> <YOUR_STATIC_PUBLIC_IP>  (DNS only / grey cloud!)
+#   A  alice.example.com -> <YOUR_STATIC_PUBLIC_IP>  (DNS only / grey cloud!)
 #   Using DNS-only avoids RF/Cloudflare DPI issues for Yandex Cloud webhooks;
-#   Caddy issues and renews a valid Let's Encrypt certificate automatically.
+#   Caddy issues and renews a valid Let's Encrypt certificate automatically via port 443.
 #
 # Reload after editing /etc/caddy/Caddyfile:
 #   sudo caddy validate --config /etc/caddy/Caddyfile
 #   sudo systemctl reload caddy
 
-alice.sablab.uk {
+alice.example.com {
 	encode gzip
 
 	# 1. Permanent Yandex Smart Home API & OAuth token refresh endpoints
@@ -20,15 +20,15 @@ alice.sablab.uk {
 		reverse_proxy 127.0.0.1:8123
 	}
 
-	# 2. OAuth Account Linking login flow (required while linking in "Дом с Алисой").
-	#    You may keep this block enabled or comment it out after successful linking
-	#    and uncomment again only if you ever re-link the account.
-	@ha_oauth_login {
-		path /auth/authorize /auth/providers /auth/login_flow /auth/login_flow/* /frontend_latest/* /static/* /manifest.json
-	}
-	handle @ha_oauth_login {
-		reverse_proxy 127.0.0.1:8123
-	}
+	# 2. OAuth Account Linking login flow — uncomment ONLY during initial linking
+	#    (or re-linking) in "Дом с Алисой", then comment back out and reload Caddy
+	#    so no HA login page is exposed on the public internet.
+	# @ha_oauth_login {
+	# 	path /auth/authorize /auth/providers /auth/login_flow /auth/login_flow/* /frontend_latest/* /static/* /manifest.json
+	# }
+	# handle @ha_oauth_login {
+	# 	reverse_proxy 127.0.0.1:8123
+	# }
 
 	# 3. Block everything else (HA UI, dashboards, REST API, admin panels)
 	handle {

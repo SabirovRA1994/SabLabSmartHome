@@ -85,7 +85,7 @@ yandex_smart_home:
     fan.wb_bath_hood:
       name: "Вытяжка"
       room: "Ванная"
-      type: devices.types.fan
+      type: devices.types.ventilation.fan
     switch.wb_new_year:
       name: "С наступающим"
       room: "Гостиная"

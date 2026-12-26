@@ -1,11 +1,7 @@
 default_config:
 
-http:
-  use_x_forwarded_for: true
-  trusted_proxies:
-    - 127.0.0.1
-    - ::1
-
 homeassistant:
   packages: !include_dir_named packages
   time_zone: Europe/Moscow
+  # Set external_url / internal_url via ALICE_EXTERNAL_URL and HA_INTERNAL_URL in .env
+  # (populated automatically by deploy/debian/install-ha-components.sh).

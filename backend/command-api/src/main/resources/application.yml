@@ -171,6 +171,8 @@ command-api:
     humidifier-lock:
       topic: /devices/XiaomiHumidifier/controls/child_lock/on
       state-topic: /devices/XiaomiHumidifier/controls/child_lock
+    pc-wake:
+      topic: /devices/SabLabPC/controls/wake/on
   sensors:
     bed-temp:
       topic: /devices/wb-msw-v4_212/controls/Temperature
@@ -470,3 +472,5 @@ command-api:
     zb-bat-trv-kitchen:
       topic: /devices/KitchenThermostaticValve/controls/battery
       unit: "%"
+    pc-online:
+      topic: /devices/SabLabPC/controls/online

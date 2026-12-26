@@ -234,4 +234,11 @@ export const MQTT_TOPIC_GROUPS: { title: string; items: TopicRow[] }[] = [
       { label: 'Тест срабатывания двери', topic: '/devices/SabLabTasks/controls/test_door_pulse/on' },
     ],
   },
+  {
+    title: 'Компьютер (Wake-on-LAN)',
+    items: [
+      { label: 'Статус ПК (1 = в сети, 0 = выключен)', topic: '/devices/SabLabPC/controls/online' },
+      { label: 'Команда включения WoL (без retain)', topic: '/devices/SabLabPC/controls/wake/on' },
+    ],
+  },
 ]
