@@ -50,6 +50,42 @@ LIGHT_LABELS: dict[str, str] = {
     "new-year": "Новый год",
 }
 
+VACUUM_DAY_SHORT: dict[int, str] = {
+    1: "Пн",
+    2: "Вт",
+    3: "Ср",
+    4: "Чт",
+    5: "Пт",
+    6: "Сб",
+    7: "Вс",
+}
+
+
+def format_vacuum_schedule_line(item: dict[str, Any]) -> str:
+    icon = "✅" if item.get("enabled") else "⏸"
+    time_str = str(item.get("timeOfDay") or "??:??")
+    kind = str(item.get("kind") or "recurring")
+    if kind == "once":
+        raw_date = str(item.get("runDate") or "").strip()
+        if len(raw_date) == 10 and raw_date.count("-") == 2:
+            parts = raw_date.split("-")
+            cadence = f"один раз {parts[2]}.{parts[1]}"
+        else:
+            cadence = "один раз"
+    else:
+        days = sorted(int(d) for d in (item.get("days") or []) if isinstance(d, int))
+        if days == [1, 2, 3, 4, 5, 6, 7]:
+            cadence = "каждый день"
+        elif days == [1, 2, 3, 4, 5]:
+            cadence = "будни"
+        elif days == [6, 7]:
+            cadence = "выходные"
+        else:
+            cadence = ", ".join(VACUUM_DAY_SHORT.get(d, str(d)) for d in days)
+    label = str(item.get("label") or "").strip()
+    suffix = f" ({label})" if label else ""
+    return f"{icon} {time_str} — {cadence}{suffix}"
+
 
 @dataclass(frozen=True)
 class ExecutionResult:
@@ -286,6 +322,51 @@ async def execute_actions(
             if has_new_year:
                 summary_lines.append(f"🎄 Новый год: {state_ru}")
             reaction_emoji = "👍"
+
+        elif kind == "vacuum_schedule":
+            op = str(action.get("op") or "create").strip().lower()
+            if op == "list":
+                items = await api.list_vacuum_schedules()
+                if not items:
+                    summary_lines.append("🤖 Пылесос: расписание пока не задано.")
+                else:
+                    lines = ["🤖 Расписание пылесоса:"] + [
+                        format_vacuum_schedule_line(item) for item in items
+                    ]
+                    summary_lines.append("\n".join(lines))
+                reaction_emoji = "👍"
+            elif op == "cancel_all":
+                items = await api.list_vacuum_schedules()
+                active_items = [item for item in items if item.get("enabled")]
+                if not active_items:
+                    summary_lines.append("🤖 Пылесос: активных таймеров нет.")
+                else:
+                    for item in active_items:
+                        if item.get("kind") == "once":
+                            await api.delete_vacuum_schedule(int(item["id"]))
+                        else:
+                            await api.toggle_vacuum_schedule(int(item["id"]), enabled=False)
+                    summary_lines.append(
+                        f"🤖 Пылесос: отключено таймеров — {len(active_items)}."
+                    )
+                reaction_emoji = "👍"
+            elif op == "create":
+                created = await api.create_vacuum_schedule(
+                    kind=str(action.get("kind") or "once"),
+                    time_of_day=action.get("time"),
+                    days=action.get("days"),
+                    run_date=action.get("run_date"),
+                    delay_minutes=action.get("delay_minutes"),
+                    label=str(action.get("label") or ""),
+                    created_by=author,
+                    created_by_user_id=user_id,
+                    telegram_user_id=telegram_user_id,
+                    source=source,
+                )
+                summary_lines.append(
+                    f"🤖 Таймер пылесоса: {format_vacuum_schedule_line(created)}"
+                )
+                reaction_emoji = "👍"
 
     return ExecutionResult(
         summary_lines=summary_lines,

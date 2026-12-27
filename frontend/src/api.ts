@@ -618,6 +618,62 @@ export function clearDoneTasks(scope?: 'undated' | 'dated'): Promise<{ deleted: 
   return requestJson<{ deleted: number }>(`/api/v1/tasks/clear-done${qs}`, { method: 'POST' })
 }
 
+export type VacuumScheduleKind = 'recurring' | 'once'
+
+export type VacuumSchedule = {
+  id: number
+  enabled: boolean
+  kind: VacuumScheduleKind
+  timeOfDay: string
+  days: number[]
+  runDate: string | null
+  label: string
+  createdBy: string
+  source: string
+  lastRunAt: string | null
+  lastRunStatus: string
+  lastRunDetail: string
+  createdAt: string | null
+}
+
+export type CreateVacuumScheduleInput = {
+  kind?: VacuumScheduleKind
+  timeOfDay?: string
+  days?: number[]
+  runDate?: string | null
+  delayMinutes?: number
+  label?: string
+  enabled?: boolean
+  createdByUserId?: number
+}
+
+export function fetchVacuumSchedules(): Promise<VacuumSchedule[]> {
+  return requestJson<VacuumSchedule[]>('/api/v1/vacuum/schedules')
+}
+
+export function createVacuumSchedule(input: CreateVacuumScheduleInput): Promise<VacuumSchedule> {
+  return requestJson<VacuumSchedule>('/api/v1/vacuum/schedules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...input,
+      source: 'panel',
+    }),
+  })
+}
+
+export function toggleVacuumSchedule(id: number, enabled?: boolean): Promise<VacuumSchedule> {
+  return requestJson<VacuumSchedule>(`/api/v1/vacuum/schedules/${id}/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(enabled === undefined ? {} : { enabled }),
+  })
+}
+
+export async function deleteVacuumSchedule(id: number): Promise<void> {
+  await requestJson<void>(`/api/v1/vacuum/schedules/${id}`, { method: 'DELETE' })
+}
+
 export type VoiceTimings = {
   sttMs?: number
   llmMs?: number

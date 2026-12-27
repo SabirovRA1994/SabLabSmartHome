@@ -12,6 +12,7 @@ import type {
   Snapshot,
   TaskTopic,
   TrashStatus,
+  VacuumSchedule,
 } from './api'
 
 export type GuestOverrides = {
@@ -405,4 +406,24 @@ export function createGuestTrash(): TrashStatus {
     alertActive: false,
     recentEvents: [],
   }
+}
+
+export function createGuestVacuumSchedules(): VacuumSchedule[] {
+  return [
+    {
+      id: 8001,
+      enabled: true,
+      kind: 'recurring',
+      timeOfDay: '11:00',
+      days: [1, 3, 5],
+      runDate: null,
+      label: 'Будни (демо)',
+      createdBy: 'Гость',
+      source: 'demo',
+      lastRunAt: null,
+      lastRunStatus: '',
+      lastRunDetail: '',
+      createdAt: new Date().toISOString(),
+    },
+  ]
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   AuthRequiredError,
+  createVacuumSchedule,
+  deleteVacuumSchedule,
   fetchMe,
   fetchShoppingOverview,
   fetchSnapshot,
@@ -8,6 +10,7 @@ import {
   fetchTaskTopics,
   fetchTrashStatus,
   fetchUsers,
+  fetchVacuumSchedules,
   formatFlag,
   formatValue,
   formatYesNo,
@@ -19,7 +22,9 @@ import {
   setSensorValue,
   setTrashNeeded,
   toggleTask,
+  toggleVacuumSchedule,
   type AuthUser,
+  type CreateVacuumScheduleInput,
   type FamilyUser,
   type HouseholdTask,
   type SensorState,
@@ -27,6 +32,7 @@ import {
   type Snapshot,
   type TaskTopic,
   type TrashStatus,
+  type VacuumSchedule,
   type VoiceCommandResult,
 } from './api'
 import {
@@ -46,6 +52,7 @@ import {
   createGuestTaskTopics,
   createGuestTrash,
   createGuestUsers,
+  createGuestVacuumSchedules,
   hasGuestOverrides,
   mergeGuestOverrides,
   type GuestOverrides,
@@ -430,6 +437,7 @@ function App() {
   const [shoppingOverview, setShoppingOverview] = useState<ShoppingOverview | null>(null)
   const [tasks, setTasks] = useState<HouseholdTask[]>([])
   const [taskTopics, setTaskTopics] = useState<TaskTopic[]>([])
+  const [vacuumSchedules, setVacuumSchedules] = useState<VacuumSchedule[]>([])
   const [trash, setTrash] = useState<TrashStatus | null>(null)
   const [trashDoorBannerOpen, setTrashDoorBannerOpen] = useState(false)
   const lastSeenRemindedAt = useRef<string | null>(null)
@@ -523,6 +531,7 @@ function App() {
       setShoppingOverview(createGuestShoppingOverview())
       setTasks(createGuestTasks())
       setTaskTopics(createGuestTaskTopics())
+      setVacuumSchedules(createGuestVacuumSchedules())
       setTrash(createGuestTrash())
       return
     }
@@ -631,7 +640,7 @@ function App() {
 
       // Companion state (PostgreSQL) — kept isolated so hardware controls stay resilient
       try {
-        const [shopData, tasksData, topicsData, trashData] = await Promise.all([
+        const [shopData, tasksData, topicsData, trashData, vacData] = await Promise.all([
           fetchShoppingOverview(),
           fetchTasks(),
           fetchTaskTopics().catch((err: unknown) => {
@@ -641,6 +650,12 @@ function App() {
             return null
           }),
           fetchTrashStatus(),
+          fetchVacuumSchedules().catch((err: unknown) => {
+            if (err instanceof AuthRequiredError) {
+              throw err
+            }
+            return null
+          }),
         ])
         if (!cancelled) {
           setShoppingOverview(shopData)
@@ -649,6 +664,9 @@ function App() {
             setTaskTopics(topicsData)
           }
           setTrash(trashData)
+          if (vacData !== null) {
+            setVacuumSchedules(vacData)
+          }
         }
       } catch (err) {
         if (!cancelled && err instanceof AuthRequiredError) {
@@ -1137,6 +1155,99 @@ function App() {
       })
   }
 
+  async function handleCreateVacuumSchedule(input: CreateVacuumScheduleInput) {
+    setToast('')
+    if (isGuest) {
+      const now = new Date()
+      let kind = input.kind ?? 'recurring'
+      let timeOfDay = input.timeOfDay ?? '11:00'
+      let runDate = input.runDate ?? null
+      let days = input.days ?? [1, 2, 3, 4, 5]
+      if (input.delayMinutes) {
+        const target = new Date(now.getTime() + input.delayMinutes * 60_000)
+        kind = 'once'
+        timeOfDay = `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`
+        runDate = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`
+        days = []
+      } else if (kind === 'once') {
+        days = []
+        if (!runDate) {
+          runDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+        }
+      }
+      const created: VacuumSchedule = {
+        id: Date.now(),
+        enabled: true,
+        kind,
+        timeOfDay,
+        days,
+        runDate,
+        label: input.label?.trim() ?? '',
+        createdBy: 'Гость',
+        source: 'demo',
+        lastRunAt: null,
+        lastRunStatus: '',
+        lastRunDetail: '',
+        createdAt: now.toISOString(),
+      }
+      setVacuumSchedules((current) => [created, ...current])
+      return
+    }
+    try {
+      await createVacuumSchedule({ ...input, createdByUserId: selectedUserId })
+      const next = await fetchVacuumSchedules()
+      setVacuumSchedules(next)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось сохранить таймер пылесоса')
+      throw err
+    }
+  }
+
+  async function handleToggleVacuumSchedule(schedule: VacuumSchedule) {
+    setToast('')
+    const nextEnabled = !schedule.enabled
+    if (isGuest) {
+      setVacuumSchedules((current) =>
+        current.map((item) => (item.id === schedule.id ? { ...item, enabled: nextEnabled } : item)),
+      )
+      return
+    }
+    try {
+      await toggleVacuumSchedule(schedule.id, nextEnabled)
+      const next = await fetchVacuumSchedules()
+      setVacuumSchedules(next)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось переключить таймер')
+    }
+  }
+
+  async function handleDeleteVacuumSchedule(id: number) {
+    setToast('')
+    if (isGuest) {
+      setVacuumSchedules((current) => current.filter((item) => item.id !== id))
+      return
+    }
+    try {
+      await deleteVacuumSchedule(id)
+      const next = await fetchVacuumSchedules()
+      setVacuumSchedules(next)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось удалить таймер')
+    }
+  }
+
   async function handleHomeToggleTask(task: HouseholdTask) {
     setToast('')
     const nextDone = !task.done
@@ -1255,16 +1366,20 @@ function App() {
           queueVoiceVerifications(result.actions)
         }
         try {
-          const [snap, shop, tsk, tr] = await Promise.all([
+          const [snap, shop, tsk, tr, vac] = await Promise.all([
             fetchSnapshot(),
             fetchShoppingOverview(),
             fetchTasks(),
             fetchTrashStatus(),
+            fetchVacuumSchedules().catch(() => null),
           ])
           setSnapshot(snap)
           setShoppingOverview(shop)
           setTasks(tsk)
           setTrash(tr)
+          if (vac !== null) {
+            setVacuumSchedules(vac)
+          }
         } catch {
           // Refresh will also happen on next poll
         }
@@ -1586,6 +1701,10 @@ function App() {
             onAllOff={() => void applyLightScene('all-off', () => false)}
             onFloorsAll={(on) => void applyFloorModes(on)}
             onSetSensor={(id, value) => void writeSensor(id, value)}
+            vacuumSchedules={vacuumSchedules}
+            onCreateVacuumSchedule={handleCreateVacuumSchedule}
+            onToggleVacuumSchedule={handleToggleVacuumSchedule}
+            onDeleteVacuumSchedule={handleDeleteVacuumSchedule}
           />
         ) : page === 'shopping' ? (
           <ShoppingPage
@@ -1853,6 +1972,10 @@ function HomePage({
   onAllOff,
   onFloorsAll,
   onSetSensor,
+  vacuumSchedules,
+  onCreateVacuumSchedule,
+  onToggleVacuumSchedule,
+  onDeleteVacuumSchedule,
 }: {
   snapshot: Snapshot | null
   tasks: HouseholdTask[]
@@ -1867,6 +1990,10 @@ function HomePage({
   onAllOff: () => void
   onFloorsAll: (on: boolean) => void
   onSetSensor: (id: string, value: string) => void
+  vacuumSchedules: VacuumSchedule[]
+  onCreateVacuumSchedule: (input: CreateVacuumScheduleInput) => Promise<void>
+  onToggleVacuumSchedule: (schedule: VacuumSchedule) => Promise<void>
+  onDeleteVacuumSchedule: (id: number) => Promise<void>
 }) {
   const clock = useClock()
   const [lightsOpen, setLightsOpen] = useState(false)
@@ -1907,9 +2034,17 @@ function HomePage({
   const vacuumState = snapshot?.sensors['vacuum-state']?.value
   const vacuumBattery = snapshot?.sensors['vacuum-battery']
   const vacuumActive = vacuumIsActive(vacuumState)
+  const activeVacuumTimers = vacuumSchedules.filter((s) => s.enabled)
+  const vacuumTimerBadge =
+    activeVacuumTimers.length === 1
+      ? `⏰ ${activeVacuumTimers[0].timeOfDay}`
+      : activeVacuumTimers.length > 1
+        ? `⏰ ${activeVacuumTimers[0].timeOfDay} (+${activeVacuumTimers.length - 1})`
+        : ''
   const vacuumSub = [
     formatVacuumState(vacuumState),
     vacuumBattery?.value ? formatValue(vacuumBattery) : '',
+    vacuumTimerBadge,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -2297,7 +2432,11 @@ function HomePage({
             onClick={() => setOpenDevice(null)}
           >
             <div
-              className={openDevice === 'floors' ? 'device-modal device-modal-wide' : 'device-modal'}
+              className={
+                openDevice === 'floors' || openDevice === 'vacuum'
+                  ? 'device-modal device-modal-wide'
+                  : 'device-modal'
+              }
               role="dialog"
               aria-modal="true"
               aria-label={
@@ -2316,6 +2455,10 @@ function HomePage({
                   snapshot={snapshot}
                   busy={busy}
                   onSetSensor={onSetSensor}
+                  schedules={vacuumSchedules}
+                  onCreateSchedule={onCreateVacuumSchedule}
+                  onToggleSchedule={onToggleVacuumSchedule}
+                  onDeleteSchedule={onDeleteVacuumSchedule}
                   onClose={() => setOpenDevice(null)}
                 />
               ) : openDevice === 'hood' ? (
@@ -2707,21 +2850,120 @@ function vacuumIsActive(value?: string) {
   return state === 'cleaning' || state === 'clean' || state === 'returning' || state === 'returning_home'
 }
 
+const VACUUM_DAYS = [
+  { id: 1, short: 'Пн' },
+  { id: 2, short: 'Вт' },
+  { id: 3, short: 'Ср' },
+  { id: 4, short: 'Чт' },
+  { id: 5, short: 'Пт' },
+  { id: 6, short: 'Сб' },
+  { id: 7, short: 'Вс' },
+] as const
+
+function formatVacuumDays(days: number[]) {
+  const sorted = [...days].sort((a, b) => a - b)
+  const key = sorted.join(',')
+  if (key === '1,2,3,4,5,6,7') {
+    return 'Каждый день'
+  }
+  if (key === '1,2,3,4,5') {
+    return 'Будни'
+  }
+  if (key === '6,7') {
+    return 'Выходные'
+  }
+  return sorted
+    .map((d) => VACUUM_DAYS.find((x) => x.id === d)?.short ?? String(d))
+    .join(', ')
+}
+
+function formatShortIsoDate(iso?: string | null) {
+  if (!iso) {
+    return ''
+  }
+  const parts = iso.split('-')
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}` : iso
+}
+
 function VacuumCard({
   snapshot,
   busy,
   onSetSensor,
+  schedules,
+  onCreateSchedule,
+  onToggleSchedule,
+  onDeleteSchedule,
   onClose,
 }: {
   snapshot: Snapshot | null
   busy: Record<string, boolean>
   onSetSensor: (id: string, value: string) => void
+  schedules: VacuumSchedule[]
+  onCreateSchedule: (input: CreateVacuumScheduleInput) => Promise<void>
+  onToggleSchedule: (schedule: VacuumSchedule) => Promise<void>
+  onDeleteSchedule: (id: number) => Promise<void>
   onClose?: () => void
 }) {
   const state = snapshot?.sensors['vacuum-state']?.value
   const battery = snapshot?.sensors['vacuum-battery']
   const cardBusy = Boolean(busy['vacuum-command'])
   const active = vacuumIsActive(state)
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [kind, setKind] = useState<'recurring' | 'once'>('recurring')
+  const [timeOfDay, setTimeOfDay] = useState('11:00')
+  const [days, setDays] = useState<number[]>([1, 3, 5])
+  const [runDate, setRunDate] = useState('')
+  const [label, setLabel] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [pendingId, setPendingId] = useState<number | null>(null)
+
+  function toggleDay(dayId: number) {
+    setDays((current) =>
+      current.includes(dayId)
+        ? current.filter((d) => d !== dayId)
+        : [...current, dayId].sort((a, b) => a - b),
+    )
+  }
+
+  async function handleQuickDelay(minutes: number) {
+    setSaving(true)
+    try {
+      await onCreateSchedule({
+        delayMinutes: minutes,
+        label: minutes < 60 ? `Через ${minutes} мин` : `Через ${minutes / 60} ч`,
+      })
+    } catch {
+      // toast handled upstream
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (kind === 'recurring' && days.length === 0) {
+      return
+    }
+    setSaving(true)
+    try {
+      await onCreateSchedule({
+        kind,
+        timeOfDay,
+        days: kind === 'recurring' ? days : undefined,
+        runDate: kind === 'once' ? runDate || null : null,
+        label: label.trim(),
+      })
+      setLabel('')
+      setRunDate('')
+      setFormOpen(false)
+    } catch {
+      // toast handled upstream
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <article className={active ? 'tile tile-room floors-card is-on' : 'tile tile-room floors-card'}>
       <div className="room-head floors-head">
@@ -2769,6 +3011,227 @@ function VacuumCard({
         >
           На базу
         </button>
+      </div>
+
+      <div className="vacuum-schedule-section">
+        <div className="vacuum-schedule-head">
+          <h4 className="vacuum-schedule-title">Расписание и таймер</h4>
+          <button
+            type="button"
+            className="vacuum-quick-btn is-primary"
+            disabled={saving}
+            onClick={() => setFormOpen((v) => !v)}
+          >
+            {formOpen ? 'Скрыть' : '+ Новое'}
+          </button>
+        </div>
+
+        <div className="vacuum-quick-row">
+          <button
+            type="button"
+            className="vacuum-quick-btn"
+            disabled={saving}
+            onClick={() => void handleQuickDelay(30)}
+          >
+            +30 мин
+          </button>
+          <button
+            type="button"
+            className="vacuum-quick-btn"
+            disabled={saving}
+            onClick={() => void handleQuickDelay(60)}
+          >
+            +1 ч
+          </button>
+          <button
+            type="button"
+            className="vacuum-quick-btn"
+            disabled={saving}
+            onClick={() => void handleQuickDelay(120)}
+          >
+            +2 ч
+          </button>
+        </div>
+
+        {formOpen ? (
+          <form className="vacuum-form" onSubmit={(e) => void handleSubmit(e)}>
+            <div className="vacuum-form-tabs">
+              <button
+                type="button"
+                className={kind === 'recurring' ? 'breezer-chip is-on' : 'breezer-chip'}
+                onClick={() => setKind('recurring')}
+              >
+                Расписание
+              </button>
+              <button
+                type="button"
+                className={kind === 'once' ? 'breezer-chip is-on' : 'breezer-chip'}
+                onClick={() => setKind('once')}
+              >
+                Один раз
+              </button>
+            </div>
+
+            <div className="vacuum-form-row">
+              <label className="vacuum-form-field">
+                Время (МСК)
+                <input
+                  type="time"
+                  value={timeOfDay}
+                  onChange={(e) => setTimeOfDay(e.target.value)}
+                  required
+                />
+              </label>
+              {kind === 'once' ? (
+                <label className="vacuum-form-field">
+                  Дата (по умолч. ближ.)
+                  <input
+                    type="date"
+                    value={runDate}
+                    onChange={(e) => setRunDate(e.target.value)}
+                  />
+                </label>
+              ) : null}
+              <label className="vacuum-form-field">
+                Подпись
+                <input
+                  type="text"
+                  placeholder="Напр. Будни"
+                  maxLength={60}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </label>
+            </div>
+
+            {kind === 'recurring' ? (
+              <>
+                <div className="vacuum-quick-row">
+                  <button
+                    type="button"
+                    className="vacuum-quick-btn"
+                    onClick={() => setDays([1, 2, 3, 4, 5])}
+                  >
+                    Будни
+                  </button>
+                  <button
+                    type="button"
+                    className="vacuum-quick-btn"
+                    onClick={() => setDays([6, 7])}
+                  >
+                    Выходные
+                  </button>
+                  <button
+                    type="button"
+                    className="vacuum-quick-btn"
+                    onClick={() => setDays([1, 2, 3, 4, 5, 6, 7])}
+                  >
+                    Каждый день
+                  </button>
+                </div>
+                <div className="vacuum-days-grid">
+                  {VACUUM_DAYS.map((day) => (
+                    <button
+                      key={day.id}
+                      type="button"
+                      className={days.includes(day.id) ? 'vacuum-day-btn is-on' : 'vacuum-day-btn'}
+                      onClick={() => toggleDay(day.id)}
+                    >
+                      {day.short}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            <div className="vacuum-quick-row">
+              <button
+                type="submit"
+                className="breezer-chip is-on"
+                disabled={saving || (kind === 'recurring' && days.length === 0)}
+              >
+                {saving ? 'Сохраняем…' : 'Сохранить'}
+              </button>
+              <button
+                type="button"
+                className="breezer-chip"
+                disabled={saving}
+                onClick={() => setFormOpen(false)}
+              >
+                Отмена
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {schedules.length === 0 ? (
+          <p className="vacuum-schedule-empty">Расписание пока не задано.</p>
+        ) : (
+          <div className="vacuum-schedule-list">
+            {schedules.map((item) => {
+              const cadence =
+                item.kind === 'once'
+                  ? `Один раз${item.runDate ? ` · ${formatShortIsoDate(item.runDate)}` : ''}`
+                  : formatVacuumDays(item.days)
+              const warnStatus =
+                item.lastRunStatus.startsWith('skipped') ||
+                item.lastRunStatus === 'error' ||
+                item.lastRunStatus === 'missed'
+              return (
+                <div
+                  key={item.id}
+                  className={item.enabled ? 'vacuum-schedule-row is-on' : 'vacuum-schedule-row'}
+                >
+                  <div className="vacuum-schedule-info">
+                    <div className="vacuum-schedule-main">
+                      <span className="vacuum-schedule-time">{item.timeOfDay}</span>
+                      <span className="vacuum-schedule-cadence">
+                        {cadence}
+                        {item.label ? ` · ${item.label}` : ''}
+                      </span>
+                    </div>
+                    {item.lastRunDetail ? (
+                      <span
+                        className={
+                          warnStatus ? 'vacuum-schedule-meta is-warn' : 'vacuum-schedule-meta'
+                        }
+                      >
+                        {item.lastRunDetail}
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={item.enabled ? 'breezer-chip is-on' : 'breezer-chip'}
+                    disabled={pendingId === item.id}
+                    onClick={() => {
+                      setPendingId(item.id)
+                      void onToggleSchedule(item).finally(() => setPendingId(null))
+                    }}
+                  >
+                    {item.enabled ? 'Вкл' : 'Выкл'}
+                  </button>
+                  <button
+                    type="button"
+                    className="vacuum-schedule-del"
+                    aria-label="Удалить таймер"
+                    disabled={pendingId === item.id}
+                    onClick={() => {
+                      setPendingId(item.id)
+                      void onDeleteSchedule(item.id).finally(() => setPendingId(null))
+                    }}
+                  >
+                    <IconClose />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        <p className="vacuum-schedule-hint">
+          Автозапуск только если пылесос на базе и заряд ≥ 20%.
+        </p>
       </div>
     </article>
   )
