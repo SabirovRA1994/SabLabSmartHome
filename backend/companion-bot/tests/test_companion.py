@@ -17,6 +17,7 @@ from app.ai_router import (
     is_chitchat_ack,
     is_whisper_hallucination,
     parse_task_entries,
+    parse_vacuum_schedule_request,
     validate_actions,
 )
 from app.config import Settings
@@ -766,6 +767,220 @@ class NotificationsTests(unittest.TestCase):
             self.assertEqual(len(received), 1)
             self.assertEqual(received[0]["room"], "Гостиная")
             self.assertEqual(_parse_notification_payload("plain text"), {"type": "generic", "message": "plain text"})
+
+        asyncio.run(_run())
+
+
+class VacuumScheduleTests(unittest.TestCase):
+    def test_parse_vacuum_schedule_phrases(self) -> None:
+        ref = date(2026, 12, 27)  # Sunday
+
+        # Relative delays
+        self.assertEqual(
+            parse_vacuum_schedule_request("запусти пылесос через 30 минут", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "once",
+                "delay_minutes": 30,
+                "label": "Через 30 мин",
+            },
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("включи пылесос через полчаса", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "once",
+                "delay_minutes": 30,
+                "label": "Через 30 мин",
+            },
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("запусти пылесос через час", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "once",
+                "delay_minutes": 60,
+                "label": "Через 1 ч",
+            },
+        )
+
+        # One-shot at clock time + relative day
+        self.assertEqual(
+            parse_vacuum_schedule_request("запусти пылесос завтра в 11:00", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "once",
+                "time": "11:00",
+                "run_date": "2026-12-28",
+                "label": "",
+            },
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("поставь пылесос на 2 часа дня", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "once",
+                "time": "14:00",
+                "run_date": None,
+                "label": "",
+            },
+        )
+
+        # Recurring schedules
+        self.assertEqual(
+            parse_vacuum_schedule_request("запускай пылесос по будням в 10:30", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": "10:30",
+                "days": [1, 2, 3, 4, 5],
+                "label": "",
+            },
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("уборка пылесосом пн ср пт в 11:00", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": "11:00",
+                "days": [1, 3, 5],
+                "label": "",
+            },
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("запускай пылесос каждый день в 12:00", today=ref),
+            {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": "12:00",
+                "days": [1, 2, 3, 4, 5, 6, 7],
+                "label": "",
+            },
+        )
+
+        # List & cancel
+        self.assertEqual(
+            parse_vacuum_schedule_request("покажи расписание пылесоса", today=ref),
+            {"type": "vacuum_schedule", "op": "list"},
+        )
+        self.assertEqual(
+            parse_vacuum_schedule_request("отмени таймер пылесоса", today=ref),
+            {"type": "vacuum_schedule", "op": "cancel_all"},
+        )
+
+        # Must NOT hijack shopping items
+        self.assertIsNone(parse_vacuum_schedule_request("купить фильтр для пылесоса", today=ref))
+
+    def test_validate_and_execute_vacuum_schedule(self) -> None:
+        validated = validate_actions(
+            {
+                "actions": [
+                    {
+                        "type": "vacuum_schedule",
+                        "op": "create",
+                        "kind": "recurring",
+                        "time": "9:15",
+                        "days": [5, 1, 3],
+                    }
+                ]
+            }
+        )
+        self.assertEqual(
+            validated,
+            [
+                {
+                    "type": "vacuum_schedule",
+                    "op": "create",
+                    "kind": "recurring",
+                    "time": "09:15",
+                    "days": [1, 3, 5],
+                    "label": "",
+                }
+            ],
+        )
+
+        class _FakeApi:
+            def __init__(self) -> None:
+                self.items: list[dict] = []
+                self.deleted: list[int] = []
+                self.toggled: list[tuple[int, bool | None]] = []
+
+            async def create_vacuum_schedule(self, **kwargs):
+                item = {
+                    "id": 10,
+                    "enabled": True,
+                    "kind": kwargs.get("kind", "recurring"),
+                    "timeOfDay": kwargs.get("time_of_day") or "11:30",
+                    "days": kwargs.get("days") or [],
+                    "runDate": kwargs.get("run_date"),
+                    "label": kwargs.get("label") or "",
+                }
+                self.items.append(item)
+                return item
+
+            async def list_vacuum_schedules(self):
+                return list(self.items)
+
+            async def delete_vacuum_schedule(self, sid: int):
+                self.deleted.append(sid)
+
+            async def toggle_vacuum_schedule(self, sid: int, enabled: bool | None = None):
+                self.toggled.append((sid, enabled))
+                return {"id": sid, "enabled": bool(enabled)}
+
+        async def _run() -> None:
+            api = _FakeApi()
+            settings = Settings(
+                telegram_bot_token="t",
+                telegram_api_base="",
+                telegram_proxy_url="",
+                telegram_chat_id=1,
+                allowed_user_ids=frozenset({1}),
+                topic_shopping_id=None,
+                topic_trash_id=None,
+                topic_notes_id=None,
+                topic_general_id=None,
+                command_api_url="http://command-api:8081",
+                companion_api_token="",
+                mqtt_host="127.0.0.1",
+                mqtt_port=1883,
+                mqtt_client_id="t",
+                trash_alert_topic="/t",
+                trash_followup_delay_sec=90,
+                notes_export_dir="",
+                llm_base_url="",
+                llm_fallback_base_url="",
+                llm_api_key="",
+                llm_model="",
+                llm_fallback_model="",
+                llm_timeout_sec=30,
+                stt_base_url="",
+                stt_api_key="",
+                stt_model="",
+            )
+            res = await execute_actions(settings, api, validated, author="Сабир")
+            self.assertEqual(len(res.summary_lines), 1)
+            self.assertIn("09:15", res.summary_lines[0])
+            self.assertIn("Пн, Ср, Пт", res.summary_lines[0])
+
+            list_res = await execute_actions(
+                settings, api, [{"type": "vacuum_schedule", "op": "list"}]
+            )
+            self.assertIn("09:15", list_res.summary_lines[0])
+
+            cancel_res = await execute_actions(
+                settings, api, [{"type": "vacuum_schedule", "op": "cancel_all"}]
+            )
+            self.assertIn("отключено таймеров — 1", cancel_res.summary_lines[0])
+            self.assertEqual(api.toggled, [(10, False)])
 
         asyncio.run(_run())
 

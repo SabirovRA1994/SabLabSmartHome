@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from aiohttp import web
 
-from app.ai_router import AiRouter
+from app.ai_router import AiRouter, parse_vacuum_schedule_request
 from app.api_client import CommandApiClient
 from app.config import Settings
 from app.executor import execute_actions
@@ -67,7 +67,13 @@ async def start_voice_server(
                 status=422,
             )
 
-        actions = await ai.route_text(transcript, topic_hint=topic_hint) if ai.llm_enabled else None
+        if ai.llm_enabled:
+            actions = await ai.route_text(transcript, topic_hint=topic_hint)
+        elif (topic_hint or "general").strip().lower() == "general":
+            vac_action = parse_vacuum_schedule_request(transcript)
+            actions = [vac_action] if vac_action else None
+        else:
+            actions = None
         t_llm = time.perf_counter()
         llm_ms = int((t_llm - t_stt) * 1000)
         if not actions:

@@ -16,10 +16,15 @@ from aiogram.types import (
     ReactionTypeEmoji,
 )
 
-from app.ai_router import AiRouter, is_chitchat_ack, parse_task_entries
+from app.ai_router import (
+    AiRouter,
+    is_chitchat_ack,
+    parse_task_entries,
+    parse_vacuum_schedule_request,
+)
 from app.api_client import CommandApiClient
 from app.config import Settings
-from app.executor import execute_actions
+from app.executor import execute_actions, format_vacuum_schedule_line
 from app.notes_processor import export_note_to_file, format_note_markdown
 from app.parser import parse_shopping_message
 from app.pinned_boards import PinnedBoardsManager
@@ -176,6 +181,42 @@ def _render_trash_text(status: dict[str, Any]) -> str:
     return "✅ <b>Мусор вынесен.</b> Напоминание выключено."
 
 
+def _render_vacuum_schedules_text(items: list[dict[str, Any]]) -> str:
+    lines = ["🤖 <b>Расписание пылесоса</b>"]
+    if not items:
+        lines.append("Пока пусто. Можно написать: <i>«запусти пылесос через 30 минут»</i> или <i>«запускай пылесос по будням в 11:00»</i>.")
+    else:
+        for item in items:
+            line = html.escape(format_vacuum_schedule_line(item))
+            detail = str(item.get("lastRunDetail") or "").strip()
+            if detail:
+                line += f"\n   <i>{html.escape(detail)}</i>"
+            lines.append(line)
+    lines.append("\n<i>Автозапуск только если пылесос на базе и заряд ≥ 20%.</i>")
+    return "\n".join(lines)
+
+
+def _vacuum_schedules_keyboard(items: list[dict[str, Any]]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in items[:8]:
+        sid = item["id"]
+        label = format_vacuum_schedule_line(item)[:36]
+        rows.append(
+            [
+                InlineKeyboardButton(text=label, callback_data=f"vac:toggle:{sid}"),
+                InlineKeyboardButton(text="🗑", callback_data=f"vac:del:{sid}"),
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(text="⏱ +30 мин", callback_data="vac:delay:30"),
+            InlineKeyboardButton(text="⏱ +1 час", callback_data="vac:delay:60"),
+            InlineKeyboardButton(text="🔄 Обновить", callback_data="vac:refresh"),
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def sync_boards_for_actions(
     boards: PinnedBoardsManager | None, actions: list[dict[str, Any]]
 ) -> None:
@@ -218,12 +259,12 @@ def build_router(
             return
         await message.reply(
             "<b>SabLab Companion Bot</b>\n\n"
-            "• <b>Голосовые работают везде</b> — можно диктовать покупки, дела, мусор, идеи и управление светом, «Новым годом» и приточкой.\n"
+            "• <b>Голосовые работают везде</b> — можно диктовать покупки, дела, мусор, идеи, таймер пылесоса и управление светом, «Новым годом» и приточкой.\n"
             "• В <b>Shopping</b>: товары автоматически раскладываются на «Продукты и дом», «Одежда» и «Внимание».\n"
             "• В <b>Tasks</b>: дела и мусор (/trash).\n"
             "• В <b>Ideas</b>: идеи в базу + Markdown.\n"
             "• В <b>Work</b>: 🚦 переезд Удельная (/crossing).\n\n"
-            "Команды: /crossing, /list, /close, /trash, /note, /pin, /chatinfo",
+            "Команды: /vacuum, /crossing, /list, /close, /trash, /note, /pin, /chatinfo",
             parse_mode="HTML",
         )
 
@@ -305,6 +346,64 @@ def build_router(
             reply_markup=_trash_keyboard(bool(status.get("needed"))),
             parse_mode="HTML",
         )
+
+    @router.message(Command("vacuum"))
+    async def cmd_vacuum(message: Message) -> None:
+        user_id = message.from_user.id if message.from_user else None
+        if not _is_authorized(settings, message.chat.id, user_id):
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if arg:
+            parsed = parse_vacuum_schedule_request(f"пылесос {arg}")
+            if parsed is not None and parsed.get("op") != "list":
+                await _execute_actions(
+                    settings, api, message, [parsed], is_voice=False, force_reply=True, boards=boards
+                )
+                return
+        items = await api.list_vacuum_schedules()
+        await message.reply(
+            _render_vacuum_schedules_text(items),
+            reply_markup=_vacuum_schedules_keyboard(items),
+            parse_mode="HTML",
+        )
+
+    @router.callback_query(F.data.startswith("vac:"))
+    async def cb_vacuum(cb: CallbackQuery) -> None:
+        user_id = cb.from_user.id if cb.from_user else None
+        chat_id = cb.message.chat.id if cb.message else None
+        if not _is_authorized(settings, chat_id, user_id):
+            await cb.answer("Нет доступа", show_alert=True)
+            return
+        parts = (cb.data or "").split(":")
+        action = parts[1] if len(parts) > 1 else ""
+        if action == "toggle" and len(parts) == 3:
+            await api.toggle_vacuum_schedule(int(parts[2]))
+            await cb.answer("Переключено")
+        elif action == "del" and len(parts) == 3:
+            await api.delete_vacuum_schedule(int(parts[2]))
+            await cb.answer("Удалено")
+        elif action == "delay" and len(parts) == 3:
+            mins = int(parts[2])
+            label = f"Через {mins} мин" if mins < 60 else f"Через {mins // 60} ч"
+            await api.create_vacuum_schedule(
+                kind="once",
+                delay_minutes=mins,
+                label=label,
+                created_by=_author_name(cb),
+                telegram_user_id=user_id,
+                source="telegram",
+            )
+            await cb.answer(f"Таймер: {label}")
+        else:
+            await cb.answer("Обновлено")
+        items = await api.list_vacuum_schedules()
+        if cb.message:
+            await cb.message.edit_text(
+                _render_vacuum_schedules_text(items),
+                reply_markup=_vacuum_schedules_keyboard(items),
+                parse_mode="HTML",
+            )
 
     @router.message(Command("note"))
     async def cmd_note(message: Message) -> None:
@@ -635,7 +734,19 @@ def build_router(
         if hint == "work":
             return
 
-        # 5) General topic or DM: LLM decides freely (breezer, shopping, tasks, trash, notes)
+        # 5) General topic or DM: deterministic vacuum timer or LLM routing
+        vac_action = parse_vacuum_schedule_request(text)
+        if vac_action is not None:
+            await _execute_actions(
+                settings,
+                api,
+                message,
+                [vac_action],
+                is_voice=False,
+                force_reply=True,
+                boards=boards,
+            )
+            return
         if ai.llm_enabled:
             actions = await ai.route_text(text, topic_hint="general")
             if actions:
@@ -705,7 +816,20 @@ async def _handle_voice_message(
             settings, api, message, raw_text=transcript, source_type="voice", transcript=transcript
         )
     else:
-        await message.reply(f"🎙 «{transcript}»\nНе понял, какое действие выполнить.")
+        vac_action = parse_vacuum_schedule_request(transcript)
+        if vac_action is not None:
+            await _execute_actions(
+                settings,
+                api,
+                message,
+                [vac_action],
+                transcript=transcript,
+                is_voice=True,
+                force_reply=True,
+                boards=boards,
+            )
+        else:
+            await message.reply(f"🎙 «{transcript}»\nНе понял, какое действие выполнить.")
 
 
 async def _execute_actions(

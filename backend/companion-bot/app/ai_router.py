@@ -178,6 +178,7 @@ SYSTEM_PROMPT = """Ты — домашний роутер SabLab. Верни Т�
 4) {"type":"save_note","title":"...","text":"...","tags":["..."]} — идея или заметка.
 5) {"type":"control_breezer","room":"bedroom|kids|both","on":true|false|null,"preset":"manual|turbo|null","speed":1..7|null,"temperature":15..25|null} — приточка (спальня=bedroom, детская=kids). Два режима: manual (скорость 1..7) и turbo (турбо / скорость 8, без speed).
 6) {"type":"control_light","targets":["kitchen"|"kitchen-rz"|"corridor"|"bedroom"|"bedroom-sconce"|"bathroom"|"bathroom-mirror"|"kids"|"living"|"new-year"|"all"],"on":true|false} — свет по комнатам (kitchen=кухня, kitchen-rz=рабочая зона кухни, corridor=коридор, bedroom=спальня, bedroom-sconce=бра в спальне, bathroom=ванная, bathroom-mirror=зеркало в ванной, kids=детская, living=гостиная, all=весь свет) и режим «Новый год» (new-year=новый год/гирлянды/ёлка).
+7) {"type":"vacuum_schedule","op":"create"|"list"|"cancel_all","kind":"once"|"recurring","time":"HH:MM"|null,"days":[1..7],"run_date":"YYYY-MM-DD"|null,"delay_minutes":1..1440|null,"label":""} — таймер и расписание робота-пылесоса (days: 1=Пн..7=Вс). Используй ТОЛЬКО когда просят запланировать, показать или отменить уборку пылесоса по времени/расписанию.
 
 Правила топиков:
 - shopping -> ТОЛЬКО add_shopping и ТОЛЬКО товары, явно названные в сообщении (НЕ выдумывай товары из примеров); на короткие реплики («ок», «спс», «ага», «поняла») верни {"actions":[]}.
@@ -262,6 +263,16 @@ def _clamp_int(value: Any, low: int, high: int) -> int | None:
     if low <= num <= high:
         return num
     return None
+
+
+def _normalize_hhmm(raw: Any) -> str | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    text = str(raw).strip()
+    m = re.match(r"^([01]?\d|2[0-3])[:.]([0-5]\d)$", text)
+    if not m:
+        return None
+    return f"{int(m.group(1)):02d}:{int(m.group(2)):02d}"
 
 
 def validate_actions(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -422,6 +433,75 @@ def validate_actions(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
                         "type": "control_light",
                         "targets": targets,
                         "on": on_val,
+                    }
+                )
+
+        elif kind == "vacuum_schedule":
+            op = str(raw.get("op") or "create").strip().lower()
+            if op in {"list", "show", "status"}:
+                result.append({"type": "vacuum_schedule", "op": "list"})
+                continue
+            if op in {"cancel", "cancel_all", "delete", "clear", "disable", "off"}:
+                result.append({"type": "vacuum_schedule", "op": "cancel_all"})
+                continue
+            if op != "create":
+                continue
+            delay = _clamp_int(
+                raw.get("delay_minutes") if "delay_minutes" in raw else raw.get("delayMinutes"),
+                1,
+                1440,
+            )
+            label = str(raw.get("label") or "").strip()[:120]
+            if delay is not None:
+                result.append(
+                    {
+                        "type": "vacuum_schedule",
+                        "op": "create",
+                        "kind": "once",
+                        "delay_minutes": delay,
+                        "label": label,
+                    }
+                )
+                continue
+            time_str = _normalize_hhmm(raw.get("time") or raw.get("time_of_day") or raw.get("timeOfDay"))
+            if not time_str:
+                continue
+            sched_kind = str(raw.get("kind") or "").strip().lower()
+            raw_days = raw.get("days")
+            days: list[int] = []
+            if isinstance(raw_days, list):
+                seen_days: set[int] = set()
+                for d in raw_days:
+                    val = _clamp_int(d, 1, 7)
+                    if val is not None and val not in seen_days:
+                        seen_days.add(val)
+                        days.append(val)
+                days.sort()
+            if sched_kind == "recurring" or (not sched_kind and days):
+                if not days:
+                    days = [1, 2, 3, 4, 5, 6, 7]
+                result.append(
+                    {
+                        "type": "vacuum_schedule",
+                        "op": "create",
+                        "kind": "recurring",
+                        "time": time_str,
+                        "days": days,
+                        "label": label,
+                    }
+                )
+            else:
+                run_date = _normalize_due_date(
+                    raw.get("run_date") if "run_date" in raw else raw.get("runDate")
+                )
+                result.append(
+                    {
+                        "type": "vacuum_schedule",
+                        "op": "create",
+                        "kind": "once",
+                        "time": time_str,
+                        "run_date": run_date,
+                        "label": label,
                     }
                 )
     return result
@@ -598,6 +678,201 @@ def extract_due_date(raw_text: str, *, today: date | None = None) -> str | None:
         max_day = calendar.monthrange(year, month)[1]
         if day <= max_day:
             return date(year, month, day).isoformat()
+
+    return None
+
+
+_VACUUM_WORD_RE = re.compile(r"\b(?:пылесос\w*|роборок\w*|roborock)\b", re.IGNORECASE)
+_VACUUM_SHOPPING_GUARD_RE = re.compile(
+    r"\b(?:купи\w*|закаж\w*|заказ\w*|фильтр\w*|щ[её]тк\w*|тряпк\w*|мешк\w*|мешок|пакет\w*|запчаст\w*|аккумулятор\w*)\b",
+    re.IGNORECASE,
+)
+_VACUUM_CANCEL_RE = re.compile(
+    r"\b(?:отмен\w*|удал\w*|выключ\w*|отключ\w*|убер\w*|убрать|очист\w*|сброс\w*)\b",
+    re.IGNORECASE,
+)
+_VACUUM_SCHED_WORD_RE = re.compile(
+    r"\b(?:таймер\w*|расписан\w*|график\w*|автозапуск\w*)\b",
+    re.IGNORECASE,
+)
+_VACUUM_LIST_RE = re.compile(
+    r"\b(?:покаж\w*|какие|какой|список|статус|когда\s+(?:убира\w*|запуск\w*|поедет))\b",
+    re.IGNORECASE,
+)
+_VACUUM_DELAY_HALF_HOUR_RE = re.compile(r"\bчерез\s+пол\s*-?\s*часа\b", re.IGNORECASE)
+_VACUUM_DELAY_1_5_HOUR_RE = re.compile(r"\bчерез\s+полтора\s+часа\b", re.IGNORECASE)
+_VACUUM_DELAY_HOURS_RE = re.compile(
+    r"\bчерез\s+(?:(\d+|один|пару|два|три|четыре|пять|шесть|семь|восемь|девять|десять)\s+)?"
+    r"(?:час\w*|ч\.?)"
+    r"(?:\s+(?:и\s+)?(\d+|пять|десять|пятнадцать|двадцать|тридцать|сорок|сорок\s+пять)\s*(?:мин\w*|м\.?))?\b",
+    re.IGNORECASE,
+)
+_VACUUM_DELAY_MINS_RE = re.compile(
+    r"\bчерез\s+(\d+|пару|пять|десять|пятнадцать|двадцать|тридцать|сорок|сорок\s+пять|пятьдесят)\s*"
+    r"(?:мин\w*|м\.?)\b",
+    re.IGNORECASE,
+)
+_VACUUM_TIME_COLON_RE = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
+_VACUUM_TIME_SPOKEN_RE = re.compile(
+    r"\b(?:в|на)\s+([01]?\d|2[0-3])(?:\s*(?:час\w*|ч\.?))?(?:\s+([0-5]\d)\s*(?:мин\w*)?)?"
+    r"(?:\s+(утр\w*|дн\w*|вечер\w*|ноч\w*))?\b",
+    re.IGNORECASE,
+)
+_VACUUM_RECUR_DAILY_RE = re.compile(r"\b(?:кажд\w*\s+ден\w*|ежедневн\w*)\b", re.IGNORECASE)
+_VACUUM_RECUR_WEEKDAYS_RE = re.compile(r"\b(?:по\s+будн\w*|в\s+будн\w*|по\s+рабочим)\b", re.IGNORECASE)
+_VACUUM_RECUR_WEEKENDS_RE = re.compile(r"\b(?:по\s+выходн\w*|в\s+выходн\w*)\b", re.IGNORECASE)
+_VACUUM_RECUR_CUE_RE = re.compile(
+    r"\b(?:кажд\w*|по\s+(?:понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям|пн|вт|ср|чт|пт|сб|вс))\b",
+    re.IGNORECASE,
+)
+_RU_TIME_NUMS: dict[str, int] = {
+    **_RU_NUM_WORDS,
+    "восемь": 8,
+    "девять": 9,
+    "десять": 10,
+    "пятнадцать": 15,
+    "двадцать": 20,
+    "тридцать": 30,
+    "сорок": 40,
+    "сорок пять": 45,
+    "пятьдесят": 50,
+}
+
+
+def _parse_ru_num(raw: str | None, default: int = 1) -> int:
+    clean = re.sub(r"\s+", " ", (raw or "").strip().lower())
+    if not clean:
+        return default
+    if clean.isdigit():
+        return int(clean)
+    return _RU_TIME_NUMS.get(clean, default)
+
+
+def _extract_vacuum_delay_minutes(text: str) -> int | None:
+    if _VACUUM_DELAY_1_5_HOUR_RE.search(text):
+        return 90
+    if _VACUUM_DELAY_HALF_HOUR_RE.search(text):
+        return 30
+    m = _VACUUM_DELAY_HOURS_RE.search(text)
+    if m:
+        hours = _parse_ru_num(m.group(1), 1)
+        mins = _parse_ru_num(m.group(2), 0) if m.group(2) else 0
+        total = hours * 60 + mins
+        if 1 <= total <= 1440:
+            return total
+    m = _VACUUM_DELAY_MINS_RE.search(text)
+    if m:
+        mins = _parse_ru_num(m.group(1), 0)
+        if 1 <= mins <= 1440:
+            return mins
+    return None
+
+
+def _extract_vacuum_time_hhmm(text: str) -> str | None:
+    m = _VACUUM_TIME_COLON_RE.search(text)
+    if m:
+        return f"{int(m.group(1)):02d}:{int(m.group(2)):02d}"
+    if re.search(r"\bв\s+полдень\b", text, re.IGNORECASE):
+        return "12:00"
+    m = _VACUUM_TIME_SPOKEN_RE.search(text)
+    if m:
+        hour = int(m.group(1))
+        minute = int(m.group(2)) if m.group(2) else 0
+        period = (m.group(3) or "").lower()
+        if period.startswith("вечер") and 1 <= hour <= 11:
+            hour += 12
+        elif period.startswith("дн") and 1 <= hour <= 6:
+            hour += 12
+        elif period.startswith("ноч") and hour == 12:
+            hour = 0
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return f"{hour:02d}:{minute:02d}"
+    return None
+
+
+def parse_vacuum_schedule_request(
+    raw_text: str, *, today: date | None = None
+) -> dict[str, Any] | None:
+    """Deterministically parse Russian text/voice requests for robot vacuum timers & schedules."""
+    text = (raw_text or "").strip()
+    if not text or not _VACUUM_WORD_RE.search(text):
+        return None
+    if _VACUUM_SHOPPING_GUARD_RE.search(text):
+        return None
+
+    has_sched_word = bool(_VACUUM_SCHED_WORD_RE.search(text))
+
+    # 1) Cancel / disable vacuum timers
+    if _VACUUM_CANCEL_RE.search(text) and (has_sched_word or re.search(r"\bзапуск\w*|\bуборк\w*", text, re.IGNORECASE)):
+        return {"type": "vacuum_schedule", "op": "cancel_all"}
+
+    # 2) Relative delay ("через 30 минут", "через полчаса", "через час")
+    delay = _extract_vacuum_delay_minutes(text)
+    if delay is not None:
+        label = f"Через {delay} мин" if delay < 60 else (f"Через {delay // 60} ч" if delay % 60 == 0 else f"Через {delay // 60} ч {delay % 60} мин")
+        return {
+            "type": "vacuum_schedule",
+            "op": "create",
+            "kind": "once",
+            "delay_minutes": delay,
+            "label": label,
+        }
+
+    # 3) Specific clock time (recurring or one-shot)
+    time_str = _extract_vacuum_time_hhmm(text)
+    if time_str is not None:
+        if _VACUUM_RECUR_DAILY_RE.search(text):
+            return {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": time_str,
+                "days": [1, 2, 3, 4, 5, 6, 7],
+                "label": "",
+            }
+        if _VACUUM_RECUR_WEEKDAYS_RE.search(text):
+            return {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": time_str,
+                "days": [1, 2, 3, 4, 5],
+                "label": "",
+            }
+        if _VACUUM_RECUR_WEEKENDS_RE.search(text):
+            return {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": time_str,
+                "days": [6, 7],
+                "label": "",
+            }
+        matched_days = sorted(
+            {wd + 1 for pat, wd in _WEEKDAY_PATTERNS if pat.search(text)}
+        )
+        if len(matched_days) >= 2 or (len(matched_days) == 1 and _VACUUM_RECUR_CUE_RE.search(text)):
+            return {
+                "type": "vacuum_schedule",
+                "op": "create",
+                "kind": "recurring",
+                "time": time_str,
+                "days": matched_days,
+                "label": "",
+            }
+        run_date = extract_due_date(text, today=today)
+        return {
+            "type": "vacuum_schedule",
+            "op": "create",
+            "kind": "once",
+            "time": time_str,
+            "run_date": run_date,
+            "label": "",
+        }
+
+    # 4) Show schedules list
+    if has_sched_word or _VACUUM_LIST_RE.search(text):
+        return {"type": "vacuum_schedule", "op": "list"}
 
     return None
 
@@ -829,6 +1104,12 @@ class AiRouter:
             return None
 
     async def route_text(self, text: str, topic_hint: str = "general") -> list[dict[str, Any]] | None:
+        hint = (topic_hint or "general").strip().lower()
+        if hint == "general":
+            vac_action = parse_vacuum_schedule_request(text)
+            if vac_action is not None:
+                return [vac_action]
+
         endpoints: list[tuple[str, str]] = []
         if self._settings.llm_base_url:
             endpoints.append((self._settings.llm_base_url, self._settings.llm_model))

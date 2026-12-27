@@ -6,8 +6,11 @@ import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -38,6 +41,7 @@ class CompanionApiIntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
+  @Autowired private VacuumScheduleService vacuumSchedules;
   @MockitoBean private MqttCommandPublisher mqtt;
 
   @Test
@@ -587,5 +591,122 @@ class CompanionApiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"BRUTEUSER\",\"password\":\"wrong\"}"))
         .andExpect(status().isTooManyRequests());
+  }
+
+  @Test
+  void vacuumSchedulesCrudAndSafetyCheckedExecution() throws Exception {
+    java.time.ZoneId msk = java.time.ZoneId.of("Europe/Moscow");
+    // Monday 2026-12-28 10:55 MSK
+    vacuumSchedules.setClockForTest(
+        java.time.Clock.fixed(
+            java.time.ZonedDateTime.of(2026, 12, 28, 10, 55, 0, 0, msk).toInstant(), msk));
+    try {
+      // 1) Create recurring schedule (Mon, Wed, Fri at 11:00)
+      MvcResult recRes =
+          mvc.perform(
+                  post("/api/v1/vacuum/schedules")
+                      .header("X-Companion-Token", BOT_TOKEN)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          """
+                          {
+                            "kind": "recurring",
+                            "timeOfDay": "11:00",
+                            "days": [1, 3, 5],
+                            "label": "Будни"
+                          }
+                          """))
+              .andExpect(status().isCreated())
+              .andExpect(jsonPath("$.kind", is("recurring")))
+              .andExpect(jsonPath("$.timeOfDay", is("11:00")))
+              .andExpect(jsonPath("$.days", hasSize(3)))
+              .andExpect(jsonPath("$.enabled", is(true)))
+              .andReturn();
+      long recId = mapper.readTree(recRes.getResponse().getContentAsString()).get("id").asLong();
+
+      // 2) Create one-shot timer via delayMinutes=5 -> 2026-12-28 11:00
+      MvcResult onceRes =
+          mvc.perform(
+                  post("/api/v1/vacuum/schedules")
+                      .header("X-Companion-Token", BOT_TOKEN)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          """
+                          {
+                            "delayMinutes": 5,
+                            "label": "Через 5 мин"
+                          }
+                          """))
+              .andExpect(status().isCreated())
+              .andExpect(jsonPath("$.kind", is("once")))
+              .andExpect(jsonPath("$.timeOfDay", is("11:00")))
+              .andExpect(jsonPath("$.runDate", is("2026-12-28")))
+              .andExpect(jsonPath("$.enabled", is(true)))
+              .andReturn();
+      long onceId = mapper.readTree(onceRes.getResponse().getContentAsString()).get("id").asLong();
+
+      // 3) Advance clock to 11:00 MSK, vacuum docked & battery 88% -> both fire once
+      vacuumSchedules.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 28, 11, 0, 10, 0, msk).toInstant(), msk));
+      when(mqtt.cached("/devices/RoborockS5Max/controls/state")).thenReturn("docked");
+      when(mqtt.cached("/devices/RoborockS5Max/controls/battery")).thenReturn("88");
+      clearInvocations(mqtt);
+
+      vacuumSchedules.evaluateDueSchedules();
+      verify(mqtt, times(2)).publish("/devices/RoborockS5Max/controls/command/on", "start");
+
+      // Second tick in the same minute must NOT double-fire
+      vacuumSchedules.evaluateDueSchedules();
+      verify(mqtt, times(2)).publish("/devices/RoborockS5Max/controls/command/on", "start");
+
+      // Verify recurring stayed enabled, one-shot auto-disabled
+      mvc.perform(get("/api/v1/vacuum/schedules").header("X-Companion-Token", BOT_TOKEN))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[?(@.id==" + recId + ")].enabled").value(org.hamcrest.Matchers.contains(true)))
+          .andExpect(jsonPath("$[?(@.id==" + recId + ")].lastRunStatus").value(org.hamcrest.Matchers.contains("started")))
+          .andExpect(jsonPath("$[?(@.id==" + onceId + ")].enabled").value(org.hamcrest.Matchers.contains(false)))
+          .andExpect(jsonPath("$[?(@.id==" + onceId + ")].lastRunStatus").value(org.hamcrest.Matchers.contains("started")));
+
+      // 4) Low battery check: Wednesday 2026-12-30 11:00 MSK, battery=15% -> skip without MQTT publish
+      vacuumSchedules.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 30, 11, 0, 5, 0, msk).toInstant(), msk));
+      when(mqtt.cached("/devices/RoborockS5Max/controls/state")).thenReturn("docked");
+      when(mqtt.cached("/devices/RoborockS5Max/controls/battery")).thenReturn("15");
+      clearInvocations(mqtt);
+
+      vacuumSchedules.evaluateDueSchedules();
+      verify(mqtt, never()).publish("/devices/RoborockS5Max/controls/command/on", "start");
+      mvc.perform(get("/api/v1/vacuum/schedules").header("X-Companion-Token", BOT_TOKEN))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$[?(@.id==" + recId + ")].lastRunStatus")
+                  .value(org.hamcrest.Matchers.contains("skipped_low_battery")));
+
+      // 5) Not docked check: Friday 2027-01-01 11:00 MSK, state=cleaning -> skip without MQTT publish
+      vacuumSchedules.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2027, 1, 1, 11, 0, 5, 0, msk).toInstant(), msk));
+      when(mqtt.cached("/devices/RoborockS5Max/controls/state")).thenReturn("cleaning");
+      when(mqtt.cached("/devices/RoborockS5Max/controls/battery")).thenReturn("95");
+      clearInvocations(mqtt);
+
+      vacuumSchedules.evaluateDueSchedules();
+      verify(mqtt, never()).publish("/devices/RoborockS5Max/controls/command/on", "start");
+      mvc.perform(get("/api/v1/vacuum/schedules").header("X-Companion-Token", BOT_TOKEN))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$[?(@.id==" + recId + ")].lastRunStatus")
+                  .value(org.hamcrest.Matchers.contains("skipped_not_docked")));
+
+      // 6) Clean up test schedules
+      mvc.perform(delete("/api/v1/vacuum/schedules/" + recId).header("X-Companion-Token", BOT_TOKEN))
+          .andExpect(status().isNoContent());
+      mvc.perform(delete("/api/v1/vacuum/schedules/" + onceId).header("X-Companion-Token", BOT_TOKEN))
+          .andExpect(status().isNoContent());
+    } finally {
+      vacuumSchedules.setClockForTest(null);
+    }
   }
 }

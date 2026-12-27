@@ -71,7 +71,9 @@ public class AuthFilter extends OncePerRequestFilter {
         || path.equals("/api/v1/notes")
         || path.startsWith("/api/v1/notes/")
         || path.equals("/api/v1/users")
-        || path.startsWith("/api/v1/users/")) {
+        || path.startsWith("/api/v1/users/")
+        || path.equals("/api/v1/vacuum/schedules")
+        || path.startsWith("/api/v1/vacuum/schedules/")) {
       return true;
     }
     if ("GET".equalsIgnoreCase(method)) {
