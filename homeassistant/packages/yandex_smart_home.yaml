@@ -20,8 +20,9 @@ yandex_smart_home:
       - light.wb_bathroom_mirror
       - light.wb_kids
       - light.wb_living
-      # Вытяжка и сцены (Wiren Board)
+      # Вытяжки и сцены (Wiren Board / Tasmota)
       - fan.wb_bath_hood
+      - switch.wb_kitchen_hood
       - switch.wb_new_year
       - switch.wb_air_out
       # Приточки Ballu ASP-100
@@ -38,9 +39,11 @@ yandex_smart_home:
       - climate.wb_trv_bedroom
       - climate.wb_trv_kids
       - climate.wb_trv_kitchen
-      # Комнатные датчики климата (агрегируются в 2 устройства через properties)
+      # Комнатные датчики климата (агрегируются в 4 устройства через properties)
       - sensor.wb_bedroom_temperature
       - sensor.wb_living_temperature
+      - sensor.wb_kitchen_temperature
+      - sensor.wb_bathroom_temperature
 
   entity_config:
     # --- Свет ---
@@ -81,10 +84,14 @@ yandex_smart_home:
       room: "Гостиная"
       type: devices.types.light
 
-    # --- Вытяжка и сцены ---
+    # --- Вытяжки и сцены ---
     fan.wb_bath_hood:
       name: "Вытяжка"
       room: "Ванная"
+      type: devices.types.ventilation.fan
+    switch.wb_kitchen_hood:
+      name: "Вытяжка"
+      room: "Кухня"
       type: devices.types.ventilation.fan
     switch.wb_new_year:
       name: "С наступающим"
@@ -171,3 +178,22 @@ yandex_smart_home:
           entity: sensor.wb_living_humidity
         - type: co2_level
           entity: sensor.wb_living_co2
+    # --- Комнатные датчики климата (RS-485 Modbus) ---
+    sensor.wb_kitchen_temperature:
+      name: "Климат"
+      room: "Кухня"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_kitchen_temperature
+        - type: humidity
+          entity: sensor.wb_kitchen_humidity
+    sensor.wb_bathroom_temperature:
+      name: "Климат"
+      room: "Ванная"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_bathroom_temperature
+        - type: humidity
+          entity: sensor.wb_bathroom_humidity

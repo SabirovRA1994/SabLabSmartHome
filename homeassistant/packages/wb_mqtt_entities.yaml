@@ -115,6 +115,17 @@ mqtt:
       payload_off: "0"
       optimistic: false
 
+    - name: "Вытяжка на кухне"
+      unique_id: wb_kitchen_hood
+      default_entity_id: switch.wb_kitchen_hood
+      state_topic: "/devices/KitchenHood/controls/off"
+      command_topic: "/devices/KitchenHood/controls/off/on"
+      state_on: "0"
+      state_off: "1"
+      payload_on: "0"
+      payload_off: "1"
+      optimistic: false
+
   climate:
     - name: "Тёплая стена в ванной"
       unique_id: wb_climate_floor_bath_wall
@@ -275,3 +286,31 @@ mqtt:
       state_topic: "/devices/wb-msw-v4_239/controls/CO2"
       device_class: carbon_dioxide
       unit_of_measurement: "ppm"
+
+    - name: "Температура на кухне (WB)"
+      unique_id: wb_kitchen_temperature
+      default_entity_id: sensor.wb_kitchen_temperature
+      state_topic: "/devices/wb-modbus-1-1/controls/Temperature"
+      device_class: temperature
+      unit_of_measurement: "°C"
+
+    - name: "Влажность на кухне (WB)"
+      unique_id: wb_kitchen_humidity
+      default_entity_id: sensor.wb_kitchen_humidity
+      state_topic: "/devices/wb-modbus-1-1/controls/Humidity"
+      device_class: humidity
+      unit_of_measurement: "%"
+
+    - name: "Температура в ванной (WB)"
+      unique_id: wb_bathroom_temperature
+      default_entity_id: sensor.wb_bathroom_temperature
+      state_topic: "/devices/wb-modbus-1-2/controls/Temperature"
+      device_class: temperature
+      unit_of_measurement: "°C"
+
+    - name: "Влажность в ванной (WB)"
+      unique_id: wb_bathroom_humidity
+      default_entity_id: sensor.wb_bathroom_humidity
+      state_topic: "/devices/wb-modbus-1-2/controls/Humidity"
+      device_class: humidity
+      unit_of_measurement: "%"

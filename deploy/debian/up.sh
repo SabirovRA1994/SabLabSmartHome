@@ -33,6 +33,7 @@ export HA_INTERNAL_URL="${HA_INTERNAL_URL:-$(read_dotenv HA_INTERNAL_URL)}"
 export PC_WOL_MAC="${PC_WOL_MAC:-$(read_dotenv PC_WOL_MAC)}"
 export PC_WOL_IP="${PC_WOL_IP:-$(read_dotenv PC_WOL_IP)}"
 export PC_WOL_BROADCAST="${PC_WOL_BROADCAST:-$(read_dotenv PC_WOL_BROADCAST)}"
+export KITCHEN_HOOD_IP="${KITCHEN_HOOD_IP:-$(read_dotenv KITCHEN_HOOD_IP)}"
 
 export SABLAB_HA_CONFIG="${SABLAB_HA_CONFIG:-/opt/homeassistant/config}"
 export SABLAB_NOTES_DIR="${SABLAB_NOTES_DIR:-/opt/sablab-notes}"

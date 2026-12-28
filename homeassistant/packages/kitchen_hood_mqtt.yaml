@@ -1,0 +1,120 @@
+# Kitchen Hood (Tasmota Wi-Fi relay) <-> Wiren Board MQTT bridge.
+#
+# The kitchen hood has touch-only controls and cannot be switched on remotely,
+# so turning it off is implemented as an atomic 5-second power cut on Tasmota:
+#   Backlog Power Off; Delay 50; Power On
+# Executing the delay inside Tasmota firmware guarantees power is always restored
+# after 5 s even if Wi-Fi drops immediately after the HTTP request arrives.
+#
+# Placeholder __KITCHEN_HOOD_IP__ is populated from .env (KITCHEN_HOOD_IP)
+# by deploy/debian/install-ha-components.sh. If empty, this package is skipped.
+
+shell_command:
+  kitchen_hood_power_cycle: >-
+    curl -sSf --connect-timeout 3 --max-time 6
+    "http://__KITCHEN_HOOD_IP__/cm?cmnd=Backlog%20Power%20Off%3B%20Delay%2050%3B%20Power%20On"
+
+command_line:
+  - binary_sensor:
+      name: "Kitchen Hood Online"
+      unique_id: sablab_kitchen_hood_online
+      command: >-
+        curl -sSf --connect-timeout 2 --max-time 3
+        "http://__KITCHEN_HOOD_IP__/cm?cmnd=Status" >/dev/null 2>&1
+        && echo ON || echo OFF
+      device_class: connectivity
+      payload_on: "ON"
+      payload_off: "OFF"
+      scan_interval: 30
+      command_timeout: 5
+
+automation:
+  - id: sablab_kitchen_hood_mqtt_command
+    alias: SabLab Kitchen Hood power-cycle off (MQTT command)
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: mqtt
+        topic: /devices/KitchenHood/controls/off/on
+        payload: "1"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: /devices/KitchenHood/controls/off
+          payload: "1"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: /devices/KitchenHood/controls/status
+          payload: "cycling"
+          retain: true
+      - action: shell_command.kitchen_hood_power_cycle
+        continue_on_error: true
+        response_variable: cmd_res
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ cmd_res is defined and (cmd_res.returncode | default(1) | int) == 0 }}"
+            sequence:
+              - action: mqtt.publish
+                data:
+                  topic: /devices/KitchenHood/controls/online
+                  payload: "1"
+                  retain: true
+              - delay:
+                  seconds: 5
+              - action: mqtt.publish
+                data:
+                  topic: /devices/KitchenHood/controls/status
+                  payload: "ok"
+                  retain: true
+        default:
+          - action: mqtt.publish
+            data:
+              topic: /devices/KitchenHood/controls/online
+              payload: "0"
+              retain: true
+          - action: mqtt.publish
+            data:
+              topic: /devices/KitchenHood/controls/status
+              payload: "offline"
+              retain: true
+      - action: mqtt.publish
+        data:
+          topic: /devices/KitchenHood/controls/off
+          payload: "0"
+          retain: true
+
+  - id: sablab_kitchen_hood_online_to_mqtt
+    alias: SabLab Kitchen Hood online status to MQTT
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.sablab_kitchen_hood_online
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'homeassistant' }}"
+        then:
+          - action: mqtt.publish
+            data:
+              topic: /devices/KitchenHood/controls/off
+              payload: "0"
+              retain: true
+          - action: mqtt.publish
+            data:
+              topic: /devices/KitchenHood/controls/status
+              payload: "idle"
+              retain: true
+      - condition: template
+        value_template: "{{ states('binary_sensor.sablab_kitchen_hood_online') in ['on', 'off'] }}"
+      - action: mqtt.publish
+        data:
+          topic: /devices/KitchenHood/controls/online
+          payload: "{{ '1' if is_state('binary_sensor.sablab_kitchen_hood_online', 'on') else '0' }}"
+          retain: true

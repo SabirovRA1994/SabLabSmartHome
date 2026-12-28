@@ -173,6 +173,10 @@ command-api:
       state-topic: /devices/XiaomiHumidifier/controls/child_lock
     pc-wake:
       topic: /devices/SabLabPC/controls/wake/on
+    kitchen-hood-off:
+      topic: /devices/KitchenHood/controls/off/on
+      state-topic: /devices/KitchenHood/controls/off
+      companion-allowed: true
   sensors:
     bed-temp:
       topic: /devices/wb-msw-v4_212/controls/Temperature
@@ -208,6 +212,18 @@ command-api:
       unit: dB
     liv-motion:
       topic: /devices/wb-msw-v4_239/controls/Max Motion
+    kitchen-temp:
+      topic: /devices/wb-modbus-1-1/controls/Temperature
+      unit: "°C"
+    kitchen-humidity:
+      topic: /devices/wb-modbus-1-1/controls/Humidity
+      unit: "%"
+    bath-temp:
+      topic: /devices/wb-modbus-1-2/controls/Temperature
+      unit: "°C"
+    bath-humidity:
+      topic: /devices/wb-modbus-1-2/controls/Humidity
+      unit: "%"
     water-volume:
       topic: /devices/wb-mwac-v2_33/controls/P1 Volume
       unit: м³
@@ -474,3 +490,7 @@ command-api:
       unit: "%"
     pc-online:
       topic: /devices/SabLabPC/controls/online
+    kitchen-hood-online:
+      topic: /devices/KitchenHood/controls/online
+    kitchen-hood-status:
+      topic: /devices/KitchenHood/controls/status

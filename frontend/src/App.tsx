@@ -9,6 +9,7 @@ import {
   fetchTasks,
   fetchTaskTopics,
   fetchTrashStatus,
+  fetchUiSettings,
   fetchUsers,
   fetchVacuumSchedules,
   formatFlag,
@@ -23,10 +24,12 @@ import {
   setTrashNeeded,
   toggleTask,
   toggleVacuumSchedule,
+  updateUiSetting,
   type AuthUser,
   type CreateVacuumScheduleInput,
   type FamilyUser,
   type HouseholdTask,
+  type HumidifierRoom,
   type SensorState,
   type ShoppingOverview,
   type Snapshot,
@@ -266,6 +269,20 @@ const HUMIDIFIER_BRIGHTNESS = [
   { id: 'dim', label: 'Тускло' },
   { id: 'bright', label: 'Ярко' },
 ] as const
+const HUMIDIFIER_ROOMS: { id: HumidifierRoom; label: string }[] = [
+  { id: 'bed', label: 'Спальня' },
+  { id: 'liv', label: 'Гостиная' },
+  { id: 'kitchen', label: 'Кухня' },
+  { id: 'bath', label: 'Ванная' },
+  { id: 'separate', label: 'Отдельно' },
+]
+
+function parseHumidifierRoom(raw?: string | null): HumidifierRoom {
+  if (raw === 'bed' || raw === 'liv' || raw === 'kitchen' || raw === 'bath' || raw === 'separate') {
+    return raw
+  }
+  return 'bed'
+}
 
 function formatHumidifierFan(value?: string): string {
   const clean = (value ?? '').trim().toLowerCase()
@@ -438,6 +455,13 @@ function App() {
   const [tasks, setTasks] = useState<HouseholdTask[]>([])
   const [taskTopics, setTaskTopics] = useState<TaskTopic[]>([])
   const [vacuumSchedules, setVacuumSchedules] = useState<VacuumSchedule[]>([])
+  const [humidifierRoom, setHumidifierRoom] = useState<HumidifierRoom>(() => {
+    try {
+      return parseHumidifierRoom(window.localStorage.getItem('sablab_humidifier_room'))
+    } catch {
+      return 'bed'
+    }
+  })
   const [trash, setTrash] = useState<TrashStatus | null>(null)
   const [trashDoorBannerOpen, setTrashDoorBannerOpen] = useState(false)
   const lastSeenRemindedAt = useRef<string | null>(null)
@@ -566,6 +590,29 @@ function App() {
     }
   }
 
+  function handleChangeHumidifierRoom(nextRoom: HumidifierRoom) {
+    setHumidifierRoom(nextRoom)
+    try {
+      window.localStorage.setItem('sablab_humidifier_room', nextRoom)
+    } catch {
+      // Ignore storage quota / private mode
+    }
+    if (isGuest) {
+      return
+    }
+    void updateUiSetting('humidifier_room', nextRoom).catch((err: unknown) => {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      // Ignore 404 when previewing against an older backend without /api/v1/settings/ui
+      const msg = err instanceof Error ? err.message : ''
+      if (msg && !msg.includes('404')) {
+        setToast(msg)
+      }
+    })
+  }
+
   useEffect(() => {
     if (!user) {
       return
@@ -640,7 +687,7 @@ function App() {
 
       // Companion state (PostgreSQL) — kept isolated so hardware controls stay resilient
       try {
-        const [shopData, tasksData, topicsData, trashData, vacData] = await Promise.all([
+        const [shopData, tasksData, topicsData, trashData, vacData, uiData] = await Promise.all([
           fetchShoppingOverview(),
           fetchTasks(),
           fetchTaskTopics().catch((err: unknown) => {
@@ -656,6 +703,12 @@ function App() {
             }
             return null
           }),
+          fetchUiSettings().catch((err: unknown) => {
+            if (err instanceof AuthRequiredError) {
+              throw err
+            }
+            return null
+          }),
         ])
         if (!cancelled) {
           setShoppingOverview(shopData)
@@ -666,6 +719,15 @@ function App() {
           setTrash(trashData)
           if (vacData !== null) {
             setVacuumSchedules(vacData)
+          }
+          if (uiData !== null && typeof uiData.humidifier_room === 'string') {
+            const nextRoom = parseHumidifierRoom(uiData.humidifier_room)
+            setHumidifierRoom(nextRoom)
+            try {
+              window.localStorage.setItem('sablab_humidifier_room', nextRoom)
+            } catch {
+              // ignore storage errors
+            }
           }
         }
       } catch (err) {
@@ -867,6 +929,11 @@ function App() {
       }
       if (id === 'pc-wake') {
         void writeSensor('pc-online', '1')
+        return
+      }
+      if (id === 'kitchen-hood-off') {
+        void writeSensor('kitchen-hood-online', '1')
+        void writeSensor('kitchen-hood-status', 'ok')
         return
       }
       if (id === 'air-out') {
@@ -1701,6 +1768,7 @@ function App() {
             onAllOff={() => void applyLightScene('all-off', () => false)}
             onFloorsAll={(on) => void applyFloorModes(on)}
             onSetSensor={(id, value) => void writeSensor(id, value)}
+            humidifierRoom={humidifierRoom}
             vacuumSchedules={vacuumSchedules}
             onCreateVacuumSchedule={handleCreateVacuumSchedule}
             onToggleVacuumSchedule={handleToggleVacuumSchedule}
@@ -1751,6 +1819,8 @@ function App() {
             snapshot={snapshot}
             busy={busy}
             onToggle={toggleRelay}
+            humidifierRoom={humidifierRoom}
+            onChangeHumidifierRoom={handleChangeHumidifierRoom}
             taskTopics={taskTopics}
             isGuest={isGuest}
             onTaskTopicsChanged={handleTaskTopicsChanged}
@@ -1972,6 +2042,7 @@ function HomePage({
   onAllOff,
   onFloorsAll,
   onSetSensor,
+  humidifierRoom,
   vacuumSchedules,
   onCreateVacuumSchedule,
   onToggleVacuumSchedule,
@@ -1990,6 +2061,7 @@ function HomePage({
   onAllOff: () => void
   onFloorsAll: (on: boolean) => void
   onSetSensor: (id: string, value: string) => void
+  humidifierRoom: HumidifierRoom
   vacuumSchedules: VacuumSchedule[]
   onCreateVacuumSchedule: (input: CreateVacuumScheduleInput) => Promise<void>
   onToggleVacuumSchedule: (schedule: VacuumSchedule) => Promise<void>
@@ -2001,7 +2073,7 @@ function HomePage({
   const [openBreezerId, setOpenBreezerId] = useState<(typeof BREEZERS)[number]['id'] | null>(null)
   const [openTrvId, setOpenTrvId] = useState<(typeof TRVS)[number]['id'] | null>(null)
   const [openRoomParams, setOpenRoomParams] = useState<'bed' | 'liv' | null>(null)
-  const [openDevice, setOpenDevice] = useState<'vacuum' | 'hood' | 'floors' | 'humidifier' | null>(null)
+  const [openDevice, setOpenDevice] = useState<'vacuum' | 'floors' | 'humidifier' | 'pc' | null>(null)
   const activeBreezer = BREEZERS.find((b) => b.id === openBreezerId) ?? null
   const activeTrv = TRVS.find((t) => t.id === openTrvId) ?? null
   const lightsRef = useRef<HTMLDivElement>(null)
@@ -2048,7 +2120,24 @@ function HomePage({
   ]
     .filter(Boolean)
     .join(' · ')
+  const pcOnlineRaw = (snapshot?.sensors['pc-online']?.value ?? '').trim()
+  const pcKnown = pcOnlineRaw !== ''
+  const pcOnline = pcKnown && isActive(pcOnlineRaw)
+  const pcSub = pcOnline ? 'В сети' : pcKnown ? 'Выключен · Wake-on-LAN' : 'Wake-on-LAN'
   const hoodOn = snapshot?.relays['bath-hood']?.on ?? false
+  const kitchenHoodOnlineRaw = (snapshot?.sensors['kitchen-hood-online']?.value ?? '').trim()
+  const kitchenHoodOffline = kitchenHoodOnlineRaw === '0'
+  const kitchenHoodOnline = kitchenHoodOnlineRaw === '1'
+  const kitchenHoodStatus = (snapshot?.sensors['kitchen-hood-status']?.value ?? '').trim().toLowerCase()
+  const kitchenHoodCycling =
+    Boolean(snapshot?.relays['kitchen-hood-off']?.on) || kitchenHoodStatus === 'cycling'
+  const kitchenHoodSub = kitchenHoodCycling
+    ? 'Выключаем (5 с)…'
+    : kitchenHoodOffline
+      ? 'Нет связи (Wi-Fi)'
+      : kitchenHoodOnline
+        ? 'В сети · выкл'
+        : 'Выкл (сброс 5 с)'
   const humidifierOn = snapshot?.relays['humidifier-power']?.on ?? false
   const humidifierOffline = snapshot?.sensors['humidifier-online']?.value?.trim() === '0'
   const humidifierHum = snapshot?.sensors['humidifier-humidity']
@@ -2073,19 +2162,20 @@ function HomePage({
           ]
             .filter(Boolean)
             .join(' · ') || 'Включён'
+  const humidifierAction = {
+    title: 'Увлажнитель',
+    subtitle: humidifierSub,
+    state: (humidifierOffline
+      ? 'offline'
+      : humidifierLowWater
+        ? 'warn'
+        : humidifierOn
+          ? 'on'
+          : 'off') as 'off' | 'on' | 'warn' | 'offline',
+    onClick: () => setOpenDevice('humidifier'),
+  }
   const floorsHeatingCount = FLOORS.filter((floor) => snapshot?.relays[floor.id]?.on).length
   const floorsAnyOn = floorsHeatingCount > 0
-  const kitchenTrvHeating =
-    (snapshot?.sensors[TRV_KITCHEN.run]?.value ?? '').trim().toLowerCase() === 'heat'
-  const kitchenTrvLocked = snapshot?.relays[TRV_KITCHEN.lockRelayId]?.on ?? false
-  const kitchenTrvSetpoint = snapshot?.sensors[TRV_KITCHEN.setpoint]
-  const kitchenTrvSub = [
-    kitchenTrvSetpoint?.value ? formatValue(kitchenTrvSetpoint) : '—',
-    kitchenTrvHeating ? 'Греет' : 'Ожидание',
-    kitchenTrvLocked ? 'Защита' : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
   const air = houseAir(snapshot)
   const safetyAlarm = leakMode || gasAlarm || gasFault
   const offlineBreezers = [
@@ -2331,27 +2421,50 @@ function HomePage({
                 Выкл все
               </button>
             </article>
-            <button
-              type="button"
-              className={
-                vacuumActive
-                  ? 'tile room-card vacuum-master is-on'
-                  : 'tile room-card vacuum-master'
-              }
-              aria-expanded={openDevice === 'vacuum'}
-              onClick={() => setOpenDevice('vacuum')}
-            >
-              <span className={vacuumActive ? 'tile-icon is-on' : 'tile-icon'}>
-                <IconVacuum />
-              </span>
-              <span className="light-master-copy">
-                <h3>Пылесос</h3>
-                <span className="scene-btn-sub">{vacuumSub}</span>
-              </span>
-              <span className="climate-breezer-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
+            <div className="rooms-side-stack">
+              <button
+                type="button"
+                className={
+                  vacuumActive
+                    ? 'tile room-card rooms-side-tile is-on'
+                    : 'tile room-card rooms-side-tile'
+                }
+                aria-expanded={openDevice === 'vacuum'}
+                onClick={() => setOpenDevice('vacuum')}
+              >
+                <span className={vacuumActive ? 'tile-icon is-on' : 'tile-icon'}>
+                  <IconVacuum />
+                </span>
+                <span className="light-master-copy">
+                  <h3>Пылесос</h3>
+                  <span className="scene-btn-sub">{vacuumSub}</span>
+                </span>
+                <span className="climate-breezer-arrow" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+              <button
+                type="button"
+                className={
+                  pcOnline
+                    ? 'tile room-card rooms-side-tile is-on'
+                    : 'tile room-card rooms-side-tile'
+                }
+                aria-expanded={openDevice === 'pc'}
+                onClick={() => setOpenDevice('pc')}
+              >
+                <span className={pcOnline ? 'tile-icon is-on' : 'tile-icon'}>
+                  <IconDesktop />
+                </span>
+                <span className="light-master-copy">
+                  <h3>Домашний ПК</h3>
+                  <span className="scene-btn-sub">{pcSub}</span>
+                </span>
+                <span className="climate-breezer-arrow" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            </div>
           </div>
         </div>
         {lightsOpen ? (
@@ -2442,8 +2555,8 @@ function HomePage({
               aria-label={
                 openDevice === 'vacuum'
                   ? 'Пылесос'
-                  : openDevice === 'hood'
-                    ? 'Вытяжка, ванная'
+                  : openDevice === 'pc'
+                    ? 'Домашний ПК'
                     : openDevice === 'humidifier'
                       ? 'Увлажнитель'
                       : 'Тёплые полы'
@@ -2461,11 +2574,11 @@ function HomePage({
                   onDeleteSchedule={onDeleteVacuumSchedule}
                   onClose={() => setOpenDevice(null)}
                 />
-              ) : openDevice === 'hood' ? (
-                <BathHoodCard
+              ) : openDevice === 'pc' ? (
+                <PcWolCard
                   snapshot={snapshot}
-                  busy={busy}
-                  onToggle={onToggle}
+                  busy={Boolean(busy['pc-wake'])}
+                  onWake={() => onToggle('pc-wake', true)}
                   onClose={() => setOpenDevice(null)}
                 />
               ) : openDevice === 'humidifier' ? (
@@ -2511,6 +2624,7 @@ function HomePage({
             snapshot={snapshot}
             breezer={BREEZER_BED}
             trv={TRV_BED}
+            humidifier={humidifierRoom === 'bed' ? humidifierAction : undefined}
             onOpenBreezer={() => setOpenBreezerId(BREEZER_BED.id)}
             onOpenTrv={() => setOpenTrvId(TRV_BED.id)}
             onOpenParams={() => setOpenRoomParams('bed')}
@@ -2521,11 +2635,45 @@ function HomePage({
             snapshot={snapshot}
             breezer={BREEZER_KIDS}
             trv={TRV_KIDS}
+            humidifier={humidifierRoom === 'liv' ? humidifierAction : undefined}
             onOpenBreezer={() => setOpenBreezerId(BREEZER_KIDS.id)}
             onOpenTrv={() => setOpenTrvId(TRV_KIDS.id)}
             onOpenParams={() => setOpenRoomParams('liv')}
           />
-          <div className="climate-side-stack">
+          <ClimateCard
+            title="Кухня"
+            prefix="kitchen"
+            showCo2={false}
+            snapshot={snapshot}
+            actionBtn={{
+              title: 'Вытяжка, кухня',
+              subtitle: kitchenHoodSub,
+              on: kitchenHoodCycling,
+              offline: kitchenHoodOffline,
+              disabled: Boolean(busy['kitchen-hood-off']) || kitchenHoodCycling,
+              badge: kitchenHoodCycling ? 'Сброс…' : 'Выкл',
+              onClick: () => onToggle('kitchen-hood-off', true),
+            }}
+            trv={TRV_KITCHEN}
+            humidifier={humidifierRoom === 'kitchen' ? humidifierAction : undefined}
+            onOpenTrv={() => setOpenTrvId(TRV_KITCHEN.id)}
+          />
+          <ClimateCard
+            title="Ванная"
+            prefix="bath"
+            showCo2={false}
+            snapshot={snapshot}
+            actionBtn={{
+              title: 'Вытяжка, ванная',
+              subtitle: hoodOn ? 'Включена' : 'Выключена',
+              on: hoodOn,
+              disabled: Boolean(busy['bath-hood']),
+              badge: hoodOn ? 'Вкл' : 'Выкл',
+              onClick: () => onToggle('bath-hood', !hoodOn),
+            }}
+            humidifier={humidifierRoom === 'bath' ? humidifierAction : undefined}
+          />
+          <div className={humidifierRoom === 'separate' ? 'climate-side-stack' : 'climate-side-stack is-single'}>
             <button
               type="button"
               className={floorsAnyOn ? 'tile climate-side-tile is-on' : 'tile climate-side-tile'}
@@ -2543,65 +2691,33 @@ function HomePage({
                 ›
               </span>
             </button>
-            <button
-              type="button"
-              className={kitchenTrvHeating ? 'tile climate-side-tile is-on' : 'tile climate-side-tile'}
-              aria-expanded={openTrvId === TRV_KITCHEN.id}
-              onClick={() => setOpenTrvId(TRV_KITCHEN.id)}
-            >
-              <span className={kitchenTrvHeating ? 'tile-icon is-on' : 'tile-icon'}>
-                <IconRadiator />
-              </span>
-              <span className="climate-side-copy">
-                <strong>{TRV_KITCHEN.title}</strong>
-                <span>{kitchenTrvSub}</span>
-              </span>
-              <span className="climate-breezer-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
-            <button
-              type="button"
-              className={hoodOn ? 'tile climate-side-tile is-on' : 'tile climate-side-tile'}
-              aria-expanded={openDevice === 'hood'}
-              onClick={() => setOpenDevice('hood')}
-            >
-              <span className={hoodOn ? 'tile-icon is-on' : 'tile-icon'}>
-                <IconFan />
-              </span>
-              <span className="climate-side-copy">
-                <strong>Вытяжка, ванная</strong>
-                <span>{hoodOn ? 'Включена' : 'Выключена'}</span>
-              </span>
-              <span className="climate-breezer-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
-            <button
-              type="button"
-              className={
-                humidifierOffline
-                  ? 'tile climate-side-tile is-offline'
-                  : humidifierLowWater
-                    ? 'tile climate-side-tile is-warn'
-                    : humidifierOn
-                      ? 'tile climate-side-tile is-on'
-                      : 'tile climate-side-tile'
-              }
-              aria-expanded={openDevice === 'humidifier'}
-              onClick={() => setOpenDevice('humidifier')}
-            >
-              <span className={humidifierOn && !humidifierOffline ? 'tile-icon is-on' : 'tile-icon'}>
-                <IconDrop />
-              </span>
-              <span className="climate-side-copy">
-                <strong>Увлажнитель</strong>
-                <span>{humidifierSub}</span>
-              </span>
-              <span className="climate-breezer-arrow" aria-hidden="true">
-                ›
-              </span>
-            </button>
+            {humidifierRoom === 'separate' ? (
+              <button
+                type="button"
+                className={
+                  humidifierOffline
+                    ? 'tile climate-side-tile is-offline'
+                    : humidifierLowWater
+                      ? 'tile climate-side-tile is-warn'
+                      : humidifierOn
+                        ? 'tile climate-side-tile is-on'
+                        : 'tile climate-side-tile'
+                }
+                aria-expanded={openDevice === 'humidifier'}
+                onClick={() => setOpenDevice('humidifier')}
+              >
+                <span className={humidifierOn && !humidifierOffline ? 'tile-icon is-on' : 'tile-icon'}>
+                  <IconDrop />
+                </span>
+                <span className="climate-side-copy">
+                  <strong>Увлажнитель</strong>
+                  <span>{humidifierSub}</span>
+                </span>
+                <span className="climate-breezer-arrow" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            ) : null}
           </div>
         </div>
         {activeBreezer ? (
@@ -3237,51 +3353,6 @@ function VacuumCard({
   )
 }
 
-function BathHoodCard({
-  snapshot,
-  busy,
-  onToggle,
-  onClose,
-}: {
-  snapshot: Snapshot | null
-  busy: Record<string, boolean>
-  onToggle: (id: string, next: boolean) => void
-  onClose?: () => void
-}) {
-  const on = snapshot?.relays['bath-hood']?.on ?? false
-  const cardBusy = Boolean(busy['bath-hood'])
-  return (
-    <article className={on ? 'tile tile-room floors-card is-on' : 'tile tile-room floors-card'}>
-      <div className="room-head floors-head">
-        <span className={on ? 'tile-icon is-on' : 'tile-icon'}>
-          <IconFan />
-        </span>
-        <h3>Вытяжка, ванная</h3>
-        <button
-          type="button"
-          className={on ? 'floor-master is-on' : 'floor-master'}
-          disabled={cardBusy}
-          aria-pressed={on}
-          onClick={() => onToggle('bath-hood', !on)}
-        >
-          {on ? 'Выкл' : 'Вкл'}
-        </button>
-        {onClose ? (
-          <button
-            type="button"
-            className="lights-sheet-close"
-            aria-label="Закрыть"
-            onClick={onClose}
-          >
-            <IconClose />
-          </button>
-        ) : null}
-      </div>
-      <p className="tile-meta">{on ? 'Включена' : 'Выключена'}</p>
-    </article>
-  )
-}
-
 function HumidifierCard({
   snapshot,
   busy,
@@ -3856,24 +3927,40 @@ function FloorRow({
 function ClimateCard({
   title,
   prefix,
+  showCo2 = true,
   snapshot,
   breezer,
+  actionBtn,
+  hoodPlaceholder,
   trv,
+  humidifier,
   onOpenBreezer,
   onOpenTrv,
   onOpenParams,
 }: {
   title: string
-  prefix: 'bed' | 'liv'
+  prefix: 'bed' | 'liv' | 'kitchen' | 'bath'
+  showCo2?: boolean
   snapshot: Snapshot | null
   breezer?: (typeof BREEZERS)[number]
+  actionBtn?: {
+    title: string
+    subtitle: string
+    on?: boolean
+    offline?: boolean
+    disabled?: boolean
+    badge?: string
+    onClick: () => void
+  }
+  hoodPlaceholder?: { title: string; subtitle: string }
   trv?: (typeof TRVS)[number]
+  humidifier?: { title: string; subtitle: string; state: 'off' | 'on' | 'warn' | 'offline'; onClick: () => void }
   onOpenBreezer?: () => void
   onOpenTrv?: () => void
   onOpenParams?: () => void
 }) {
   const sensors = snapshot?.sensors
-  const co2Level = airLevelFromPpm(readPpm(sensors?.[`${prefix}-co2`]))
+  const co2Level = showCo2 ? airLevelFromPpm(readPpm(sensors?.[`${prefix}-co2`])) : 'ok'
   const breezerOn = breezer ? (snapshot?.relays[breezer.id]?.on ?? false) : false
   const breezerAuto = breezer ? (snapshot?.relays[breezer.autoRelayId]?.on ?? false) : false
   const breezerOffline = breezer
@@ -3922,16 +4009,18 @@ function ClimateCard({
           </button>
         ) : null}
       </div>
-      <div className="metric-row">
+      <div className={showCo2 ? 'metric-row' : 'metric-row is-two'}>
         <Metric icon={<IconThermo />} label="Температура" value={formatValue(sensors?.[`${prefix}-temp`])} />
         <Metric icon={<IconDrop />} label="Влажность" value={formatValue(sensors?.[`${prefix}-humidity`])} />
-        <Metric
-          icon={<IconCo2 />}
-          label="CO₂"
-          value={formatValue(sensors?.[`${prefix}-co2`])}
-          warn={co2Level !== 'ok'}
-          alarm={co2Level === 'alarm'}
-        />
+        {showCo2 ? (
+          <Metric
+            icon={<IconCo2 />}
+            label="CO₂"
+            value={formatValue(sensors?.[`${prefix}-co2`])}
+            warn={co2Level !== 'ok'}
+            alarm={co2Level === 'alarm'}
+          />
+        ) : null}
       </div>
       {breezer && onOpenBreezer ? (
         <button
@@ -3962,6 +4051,58 @@ function ClimateCard({
             ›
           </span>
         </button>
+      ) : actionBtn ? (
+        <button
+          type="button"
+          className={
+            actionBtn.offline
+              ? 'climate-breezer-btn is-offline'
+              : actionBtn.on
+                ? 'climate-breezer-btn is-on'
+                : 'climate-breezer-btn'
+          }
+          disabled={actionBtn.disabled}
+          aria-pressed={actionBtn.badge ? Boolean(actionBtn.on) : undefined}
+          onClick={actionBtn.onClick}
+        >
+          <span
+            className={
+              actionBtn.on && !actionBtn.offline
+                ? 'climate-breezer-icon is-on'
+                : 'climate-breezer-icon'
+            }
+          >
+            <IconFan />
+          </span>
+          <span className="climate-breezer-copy">
+            <strong>{actionBtn.title}</strong>
+            <span>{actionBtn.subtitle}</span>
+          </span>
+          {actionBtn.badge ? (
+            <span className={actionBtn.on ? 'scene-item-pill is-on' : 'scene-item-pill'}>
+              {actionBtn.badge}
+            </span>
+          ) : (
+            <span className="climate-breezer-arrow" aria-hidden="true">
+              ›
+            </span>
+          )}
+        </button>
+      ) : hoodPlaceholder ? (
+        <button
+          type="button"
+          className="climate-breezer-btn is-placeholder"
+          disabled
+          aria-disabled="true"
+        >
+          <span className="climate-breezer-icon">
+            <IconFan />
+          </span>
+          <span className="climate-breezer-copy">
+            <strong>{hoodPlaceholder.title}</strong>
+            <span>{hoodPlaceholder.subtitle}</span>
+          </span>
+        </button>
       ) : null}
       {trv && onOpenTrv ? (
         <button
@@ -3975,6 +4116,38 @@ function ClimateCard({
           <span className="climate-breezer-copy">
             <strong>{trv.shortTitle}</strong>
             <span>{trvSummary}</span>
+          </span>
+          <span className="climate-breezer-arrow" aria-hidden="true">
+            ›
+          </span>
+        </button>
+      ) : null}
+      {humidifier ? (
+        <button
+          type="button"
+          className={
+            humidifier.state === 'offline'
+              ? 'climate-breezer-btn is-offline'
+              : humidifier.state === 'warn'
+                ? 'climate-breezer-btn is-warn'
+                : humidifier.state === 'on'
+                  ? 'climate-breezer-btn is-on'
+                  : 'climate-breezer-btn'
+          }
+          onClick={humidifier.onClick}
+        >
+          <span
+            className={
+              humidifier.state === 'on' || humidifier.state === 'warn'
+                ? 'climate-breezer-icon is-on'
+                : 'climate-breezer-icon'
+            }
+          >
+            <IconDrop />
+          </span>
+          <span className="climate-breezer-copy">
+            <strong>{humidifier.title}</strong>
+            <span>{humidifier.subtitle}</span>
           </span>
           <span className="climate-breezer-arrow" aria-hidden="true">
             ›
@@ -4504,10 +4677,12 @@ function PcWolCard({
   snapshot,
   busy,
   onWake,
+  onClose,
 }: {
   snapshot: Snapshot | null
   busy: boolean
   onWake: () => void
+  onClose?: () => void
 }) {
   const raw = (snapshot?.sensors['pc-online']?.value ?? '').trim()
   const known = raw !== ''
@@ -4562,6 +4737,16 @@ function PcWolCard({
             >
               {online ? 'В сети' : waking ? 'Запуск…' : known ? 'Выключен' : 'Нет данных'}
             </span>
+            {onClose ? (
+              <button
+                type="button"
+                className="lights-sheet-close pc-wol-close"
+                aria-label="Закрыть"
+                onClick={onClose}
+              >
+                <IconClose />
+              </button>
+            ) : null}
           </div>
           <p className="tile-meta">
             {online
@@ -4616,6 +4801,8 @@ function SystemPage({
   snapshot,
   busy,
   onToggle,
+  humidifierRoom,
+  onChangeHumidifierRoom,
   taskTopics,
   isGuest,
   onTaskTopicsChanged,
@@ -4628,6 +4815,8 @@ function SystemPage({
   snapshot: Snapshot | null
   busy: Record<string, boolean>
   onToggle: (id: string, next: boolean) => void
+  humidifierRoom: HumidifierRoom
+  onChangeHumidifierRoom: (next: HumidifierRoom) => void
   taskTopics: TaskTopic[]
   isGuest: boolean
   onTaskTopicsChanged: (next: TaskTopic[]) => void
@@ -4891,6 +5080,39 @@ function SystemPage({
         </section>
 
         <section className="block">
+          <h2>Увлажнитель</h2>
+          <article className="tile room-picker-card">
+            <div className="room-picker-head">
+              <span className="tile-icon">
+                <IconDrop />
+              </span>
+              <div>
+                <h3>Карточка комнаты</h3>
+                <p className="tile-meta">
+                  Выберите, в какой карточке климата показывать увлажнитель (синхронизируется между устройствами)
+                </p>
+              </div>
+            </div>
+            <div className="room-picker-chips" role="group" aria-label="Комната увлажнителя">
+              {HUMIDIFIER_ROOMS.map((room) => {
+                const active = humidifierRoom === room.id
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    className={active ? 'task-topic-chip is-active' : 'task-topic-chip'}
+                    aria-pressed={active}
+                    onClick={() => onChangeHumidifierRoom(room.id)}
+                  >
+                    {room.label}
+                  </button>
+                )
+              })}
+            </div>
+          </article>
+        </section>
+
+        <section className="block">
           <h2>Темы дел</h2>
           <TaskTopicsSettingsCard
             topics={taskTopics}
@@ -5022,36 +5244,43 @@ function SystemPage({
         </section>
         <section className="block">
           <h2>Топики MQTT</h2>
-          <p className="settings-lead">Каналы, которые сейчас использует интерфейс.</p>
-          {MQTT_TOPIC_GROUPS.map((group) => (
-            <div key={group.title} className="topic-group">
-              <h3>{group.title}</h3>
-              <ul className="topic-list">
-                {group.items.map((item) => (
-                  <li key={item.topic}>
-                    <span className="topic-label">{item.label}</span>
-                    <code className="topic-path">{item.topic}</code>
-                  </li>
-                ))}
-              </ul>
+          <details className="tile topics-spoiler">
+            <summary className="topics-spoiler-summary">
+              <span>Каналы, которые использует интерфейс ({MQTT_TOPIC_GROUPS.length} групп)</span>
+              <span className="topics-spoiler-hint">Показать / скрыть</span>
+            </summary>
+            <div className="topics-spoiler-body">
+              {MQTT_TOPIC_GROUPS.map((group) => (
+                <div key={group.title} className="topic-group">
+                  <h3>{group.title}</h3>
+                  <ul className="topic-list">
+                    {group.items.map((item) => (
+                      <li key={item.topic}>
+                        <span className="topic-label">{item.label}</span>
+                        <code className="topic-path">{item.topic}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
-          ))}
+          </details>
         </section>
         {openDoc ? (
-          <div className="modal-backdrop" role="presentation" onClick={() => setOpenDoc(null)}>
+          <div className="modal-scrim" role="presentation" onClick={() => setOpenDoc(null)}>
             <div
-              className="modal-panel doc-modal-panel"
+              className="doc-modal-panel"
               role="dialog"
               aria-modal="true"
               aria-label={openDoc === 'automation' ? 'Алгоритмы автоматизации' : 'Сценарии и выключатели'}
               onClick={(event) => event.stopPropagation()}
             >
-              <article className="tile device-modal doc-modal">
-                <header className="device-modal-head">
+              <article className="tile doc-modal">
+                <header className="room-head floors-head doc-modal-head">
                   <span className="tile-icon is-on">
                     {openDoc === 'automation' ? <IconNote /> : <IconSparkles />}
                   </span>
-                  <div className="device-modal-title">
+                  <div className="doc-modal-title">
                     <h3>{openDoc === 'automation' ? 'Автоматизация' : 'Сценарии и выключатели'}</h3>
                     <p className="tile-meta">
                       {openDoc === 'automation' ? 'AUTOMATION.md' : 'SCENARIOS.md'}
@@ -5059,7 +5288,7 @@ function SystemPage({
                   </div>
                   <button
                     type="button"
-                    className="modal-close"
+                    className="lights-sheet-close"
                     aria-label="Закрыть"
                     onClick={() => setOpenDoc(null)}
                   >

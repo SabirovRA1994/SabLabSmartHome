@@ -674,6 +674,20 @@ export async function deleteVacuumSchedule(id: number): Promise<void> {
   await requestJson<void>(`/api/v1/vacuum/schedules/${id}`, { method: 'DELETE' })
 }
 
+export type HumidifierRoom = 'bed' | 'liv' | 'kitchen' | 'bath' | 'separate'
+
+export function fetchUiSettings(): Promise<Record<string, string>> {
+  return requestJson<Record<string, string>>('/api/v1/settings/ui')
+}
+
+export function updateUiSetting(key: string, value: string): Promise<Record<string, string>> {
+  return requestJson<Record<string, string>>(`/api/v1/settings/ui/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value }),
+  })
+}
+
 export type VoiceTimings = {
   sttMs?: number
   llmMs?: number

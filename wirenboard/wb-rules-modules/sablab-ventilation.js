@@ -24,11 +24,14 @@ var NIGHT_START_MIN = 22 * 60;      // 22:00
 var NIGHT_END_MIN = 7 * 60 + 30;    // 07:30
 
 // Дневная карта скоростей (07:30–22:00) — пока совпадает с ночной для подбора.
+// speed = 0 означает автовыключение приточки (выкл при <= 660 ppm с гистерезисом 40 ppm,
+// автовключение обратно на скорость 1 при > 700 ppm; выключенную вручную приточку не трогает).
 // Зоны уведомлений в UI (frontend/src/alerts.ts):
 //   <= 950 ppm  -> норма (без уведомлений)
 //   951..1100   -> жёлтое предупреждение + «!» (скорость 3)
 //   > 1100      -> красная тревога + «!» (скорость 4–5)
 var SPEED_DAY = [
+  { maxPpm: 700, speed: 0 },
   { maxPpm: 800, speed: 1 },
   { maxPpm: 950, speed: 2 },
   { maxPpm: 1100, speed: 3 },
@@ -38,6 +41,7 @@ var SPEED_DAY = [
 
 // Ночная карта скоростей (22:00–07:30).
 var SPEED_NIGHT = [
+  { maxPpm: 700, speed: 0 },
   { maxPpm: 800, speed: 1 },
   { maxPpm: 950, speed: 2 },
   { maxPpm: 1100, speed: 3 },
@@ -167,6 +171,36 @@ function isSelfAutoEcho(device, speed) {
   }
 }
 
+function markAutoPower(device, on) {
+  var hs = holdStore();
+  hs["autopwr_" + device] = JSON.stringify({
+    on: Boolean(on),
+    at: Date.now()
+  });
+}
+
+function isSelfAutoPowerEcho(device, on) {
+  var hs = holdStore();
+  var raw = hs["autopwr_" + device];
+  if (!raw) return false;
+  try {
+    var rec = JSON.parse(raw);
+    return rec && rec.on === Boolean(on) && (Date.now() - rec.at) < SELF_ECHO_GRACE_MS;
+  } catch (e) {
+    return false;
+  }
+}
+
+function setAutoOff(device, flag) {
+  var hs = holdStore();
+  hs["auto_off_" + device] = flag ? "1" : "0";
+}
+
+function isAutoOff(device) {
+  var hs = holdStore();
+  return hs["auto_off_" + device] === "1";
+}
+
 function isNightTime() {
   var d = new Date();
   var mins = d.getHours() * 60 + d.getMinutes();
@@ -237,6 +271,7 @@ function findUnitByKey(key) {
 // --- ЗАПИСЬ В MQTT (напрямую в .../on без зависимости от meta/type) ----------
 
 function setUnitPower(device, on) {
+  markAutoPower(device, on);
   publish(
     "/devices/" + device + "/controls/hvac_mode/on",
     on ? HOME_HVAC : "off",
@@ -317,7 +352,7 @@ function recordManualSpeedChange(unit, newSpeedRaw) {
   var speed = parseInt(newSpeedRaw, 10);
   if (isNaN(speed) || speed <= 0) return false;
 
-  if (isSelfAutoEcho(unit.device, speed)) {
+  if (isSelfAutoEcho(unit.device, speed) || isSelfAutoPowerEcho(unit.device, true)) {
     return false;
   }
 
@@ -329,6 +364,38 @@ function recordManualSpeedChange(unit, newSpeedRaw) {
       " ручная скорость " +
       speed +
       " -> пауза авто на " +
+      Math.round(MANUAL_HOLD_MS / 60000) +
+      " мин"
+  );
+  return true;
+}
+
+function recordManualPowerChange(unit, newHvacRaw) {
+  if (!unit) return false;
+
+  var hvac = String(newHvacRaw || "").trim().toLowerCase();
+  if (!hvac) return false;
+
+  if (hvac === "off") {
+    if (isSelfAutoPowerEcho(unit.device, false)) {
+      return false;
+    }
+    setAutoOff(unit.device, false);
+    log.info("Ventilation: " + unit.title + " выключена вручную -> авто не будет включать");
+    return false;
+  }
+
+  // Включение (например heat)
+  if (isSelfAutoPowerEcho(unit.device, true)) {
+    return false;
+  }
+  setAutoOff(unit.device, false);
+  var hs = holdStore();
+  hs[unit.device] = Date.now() + MANUAL_HOLD_MS;
+  log.info(
+    "Ventilation: " +
+      unit.title +
+      " включена вручную -> пауза авто на " +
       Math.round(MANUAL_HOLD_MS / 60000) +
       " мин"
   );
@@ -348,7 +415,7 @@ function formatUnitStatus(unit, autoEnabled, awayActive) {
   }
   var hvac = readUnitControl(unit.device, "hvac_mode").toLowerCase();
   if (hvac === "off") {
-    return "Выключена";
+    return isAutoOff(unit.device) ? "Авто · пауза CO₂" : "Выключена";
   }
   var preset = readUnitControl(unit.device, "preset").toLowerCase();
   if (preset === "turbo") {
@@ -374,12 +441,18 @@ function applySpeedForUnit(unit, force) {
     return;
   }
   var hvac = readUnitControl(unit.device, "hvac_mode").toLowerCase();
-  if (hvac === "off" || hvac === "") {
+  if (hvac === "") {
+    return;
+  }
+
+  var wasAutoOff = hvac === "off" && isAutoOff(unit.device);
+  if (hvac === "off" && !wasAutoOff) {
     // Выключенную руками приточку не включаем
     return;
   }
+
   var preset = readUnitControl(unit.device, "preset").toLowerCase();
-  if (AUTO_SKIP_PRESETS.indexOf(preset) !== -1) {
+  if (hvac !== "off" && AUTO_SKIP_PRESETS.indexOf(preset) !== -1) {
     // turbo (таймер ~15 мин) и fan не трогаем
     return;
   }
@@ -394,11 +467,67 @@ function applySpeedForUnit(unit, force) {
 
   var table = activeSpeedMap();
   var mapName = isNightTime() ? "Ночь" : "День";
-  var currentSpeed = parseInt(readUnitControl(unit.device, "fan_speed"), 10) || 0;
+  var currentSpeed = hvac === "off"
+    ? 0
+    : (parseInt(readUnitControl(unit.device, "fan_speed"), 10) || 1);
   var targetSpeed = force
     ? rawSpeedForPpm(ppm, table)
     : targetSpeedForUnit(ppm, currentSpeed, table);
 
+  if (targetSpeed === 0) {
+    if (hvac === "off") {
+      return;
+    }
+    var nowOff = Date.now();
+    var lastStepOff = module.static.lastStepAt[unit.device] || 0;
+    if (!force && lastStepOff && (nowOff - lastStepOff) < MIN_STEP_INTERVAL_MS) {
+      return;
+    }
+    log.info(
+      "Ventilation [" +
+        mapName +
+        "]: " +
+        unit.title +
+        " CO2=" +
+        ppm +
+        " speed " +
+        currentSpeed +
+        " -> ВЫКЛ (авто)"
+    );
+    module.static.lastStepAt[unit.device] = nowOff;
+    setAutoOff(unit.device, true);
+    setUnitPower(unit.device, false);
+    return;
+  }
+
+  // targetSpeed >= 1
+  if (hvac === "off") {
+    var nowOn = Date.now();
+    var lastStepOn = module.static.lastStepAt[unit.device] || 0;
+    if (!force && lastStepOn && (nowOn - lastStepOn) < MIN_STEP_INTERVAL_MS) {
+      return;
+    }
+    log.info(
+      "Ventilation [" +
+        mapName +
+        "]: " +
+        unit.title +
+        " CO2=" +
+        ppm +
+        " ВЫКЛ -> вкл speed " +
+        targetSpeed
+    );
+    module.static.lastStepAt[unit.device] = nowOn;
+    setAutoOff(unit.device, false);
+    setUnitPower(unit.device, true);
+    setUnitPreset(unit.device, HOME_PRESET);
+    setUnitSpeed(unit.device, targetSpeed);
+    return;
+  }
+
+  if (isAutoOff(unit.device)) {
+    setAutoOff(unit.device, false);
+  }
   if (targetSpeed === currentSpeed && preset === HOME_PRESET) {
     return;
   }
@@ -482,6 +611,7 @@ function restoreHomeState() {
         " speed=" +
         rec.fan_speed
     );
+    setAutoOff(unit.device, false);
     setUnitPreset(unit.device, rec.preset || HOME_PRESET);
     setUnitSpeed(unit.device, rec.fan_speed || HOME_SPEED);
     if (rec.temperature !== undefined && rec.temperature !== null && !isNaN(Number(rec.temperature))) {
@@ -580,6 +710,9 @@ exports.isNightTime = isNightTime;
 exports.findUnitByKey = findUnitByKey;
 exports.applySpeedForUnit = applySpeedForUnit;
 exports.recordManualSpeedChange = recordManualSpeedChange;
+exports.recordManualPowerChange = recordManualPowerChange;
+exports.isAutoOff = isAutoOff;
+exports.setAutoOff = setAutoOff;
 exports.clearManualHold = clearManualHold;
 exports.getHoldRemainingMin = getHoldRemainingMin;
 exports.formatUnitStatus = formatUnitStatus;

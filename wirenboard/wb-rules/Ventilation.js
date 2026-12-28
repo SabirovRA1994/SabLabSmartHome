@@ -7,10 +7,12 @@
 //
 // Логика:
 //   - Две карты (День 07:30–22:00 / Ночь 22:00–07:30, сейчас одинаковые для обкатки).
+//   - При CO2 <= 700 ppm (<= 660 с гистерезисом 40 ppm) автоматика выключает приточку (0),
+//     а при росте > 700 ppm включает обратно на скорость 1.
 //   - Гистерезис 40 ppm на понижение + мин. интервал 3 мин (без дребезга).
-//   - Выключенные руками приточки (off) автоматика НЕ включает.
+//   - Выключенные РУКАМИ приточки (off) автоматика НЕ включает.
 //   - Пресеты turbo (встроенный таймер ~15 мин) и fan не трогает.
-//   - Ручная смена скорости ставит именно эту приточку на паузу 60 минут.
+//   - Ручная смена скорости или ручное включение ставит именно эту приточку на паузу 60 минут.
 //   - Включение тумблера авто сбрасывает паузу для этой приточки и сразу применяет скорость.
 //   - При HomeState/mode === "away" правило молчит (работает политика Away).
 //
@@ -74,7 +76,7 @@ function refreshAllStatuses() {
   sablabVent.UNITS.forEach(refreshUnitStatus);
 }
 
-// Инициализируем MQTT-кэш приточек (работает без /meta/type) и перехват ручной скорости
+// Инициализируем MQTT-кэш приточек (работает без /meta/type) и перехват ручной скорости/питания
 sablabVent.initMqttCache(function (unit, ctrl, newVal) {
   if (!isReady()) return;
   if (ctrl === "fan_speed") {
@@ -82,7 +84,12 @@ sablabVent.initMqttCache(function (unit, ctrl, newVal) {
       sablabVent.recordManualSpeedChange(unit, newVal);
     }
     refreshUnitStatus(unit);
-  } else if (ctrl === "hvac_mode" || ctrl === "preset" || ctrl === "online") {
+  } else if (ctrl === "hvac_mode") {
+    if (isUnitAutoEnabled(unit) && dev["HomeState/mode"] !== "away") {
+      sablabVent.recordManualPowerChange(unit, newVal);
+    }
+    refreshUnitStatus(unit);
+  } else if (ctrl === "preset" || ctrl === "online") {
     refreshUnitStatus(unit);
   }
 });
@@ -106,6 +113,8 @@ sablabVent.UNITS.forEach(function (unit) {
         if (dev["HomeState/mode"] !== "away") {
           sablabVent.applySpeedForUnit(unit, true);
         }
+      } else {
+        sablabVent.setAutoOff(unit.device, false);
       }
       refreshUnitStatus(unit);
     }

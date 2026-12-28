@@ -38,6 +38,23 @@ export const MQTT_TOPIC_GROUPS: { title: string; items: TopicRow[] }[] = [
     ],
   },
   {
+    title: 'Климат — кухня',
+    items: [
+      { label: 'Температура', topic: '/devices/wb-modbus-1-1/controls/Temperature' },
+      { label: 'Влажность', topic: '/devices/wb-modbus-1-1/controls/Humidity' },
+      { label: 'Вытяжка — принудительное выкл (5 с)', topic: '/devices/KitchenHood/controls/off/on' },
+      { label: 'Вытяжка — статус Wi-Fi (1/0)', topic: '/devices/KitchenHood/controls/online' },
+      { label: 'Вытяжка — состояние сброса', topic: '/devices/KitchenHood/controls/status' },
+    ],
+  },
+  {
+    title: 'Климат — ванная',
+    items: [
+      { label: 'Температура', topic: '/devices/wb-modbus-1-2/controls/Temperature' },
+      { label: 'Влажность', topic: '/devices/wb-modbus-1-2/controls/Humidity' },
+    ],
+  },
+  {
     title: 'Климат — улица (Яндекс Погода)',
     items: [
       { label: 'Условие HA', topic: '/devices/YandexWeather/controls/condition' },

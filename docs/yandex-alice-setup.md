@@ -52,6 +52,7 @@ Home Assistant (:8123, yandex_smart_home + wb_mqtt_entities)
 | Свет | `light.wb_kids` | Свет в детской | Детская |
 | Свет | `light.wb_living` | Свет в гостиной | Гостиная |
 | Вытяжка | `fan.wb_bath_hood` | Вытяжка | Ванная |
+| Вытяжка | `switch.wb_kitchen_hood` | Вытяжка *(только выкл, сброс 5 с)* | Кухня |
 | Сцены | `switch.wb_new_year` | С наступающим | Гостиная |
 | Сцены | `switch.wb_air_out` | Проветрить | Гостиная |
 | Приточки | `climate.spalnia_brizer_spalnia` | Приточка | Спальня |
@@ -66,6 +67,8 @@ Home Assistant (:8123, yandex_smart_home + wb_mqtt_entities)
 | Радиаторы | `climate.wb_trv_kitchen` | Радиатор | Кухня |
 | Датчики | `sensor.wb_bedroom_temperature` (+ влажность, CO₂) | Климат | Спальня |
 | Датчики | `sensor.wb_living_temperature` (+ влажность, CO₂) | Климат | Гостиная |
+| Датчики | `sensor.wb_kitchen_temperature` (+ влажность) | Климат | Кухня |
+| Датчики | `sensor.wb_bathroom_temperature` (+ влажность) | Климат | Ванная |
 
 > **Запрещено к пробросу (`AGENTS.md`):** кран подачи воды (`water-valve`), `leakage-mode`, `leakage-reset`, `v-out`, газосигнализатор (`wb-modbus-1-0`), охрана (`HomeState` / `Security`) и сигнализация шлюза `lumi_ru_*` **не включены** ни в `wb_mqtt_entities.yaml`, ни в `yandex_smart_home.yaml`.
 

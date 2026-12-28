@@ -2,28 +2,50 @@
 // Управление светом — единая схема (Вариант А):
 //   1 клик (Single)  — основной свет комнаты (при включённой любой линии гасит комнату целиком)
 //   2 клика (Double) — альтернативный свет комнаты (для комнат с 2 линиями);
-//                      у входа (Input 5): снять охрану (если в away/leaving) или выкл весь свет (если дома)
+//                      у входа (Input 5): снять охрану (если в away/leaving) или выкл весь свет (если дома/ночь)
 //   Долгое (Long)    — действие на всю квартиру (выкл всё / выкл всё кроме комнаты / уход у входа)
 //
-// Исключение: Ванная (Input 3 + Button3) оставлена в привычной схеме.
 // Полный справочник: SCENARIOS.md
 // =============================================================================
 
 var scriptStartTime = new Date();
 var sablabLights = require("sablab-lights");
+var KITCHEN_HOOD_OFF_TOPIC = "/devices/KitchenHood/controls/off/on";
 
 function isReady() {
   return (new Date() - scriptStartTime) > 5000;
 }
 
-function turnOffAllExcept(exceptions) {
-  sablabLights.turnOffAllExcept(exceptions);
+function turnOffKitchenHood(reason) {
+  log.info("Light: отключаем вытяжку кухни (" + reason + ")");
+  publish(KITCHEN_HOOD_OFF_TOPIC, "1", 1, false);
 }
 
-//----------------- СПАЛЬНЯ (основной: wb-mcm8_72 / Input 5) ------------------
+function turnOffAllExcept(exceptions) {
+  var keep = [];
+  if (Array.isArray(exceptions)) {
+    keep = exceptions;
+  } else if (exceptions) {
+    keep = [exceptions];
+  }
+  var kitchenHadLight = Boolean(dev["wb-mr6cu_74/K1"] || dev["wb-mr6cu_74/K2"]);
+  var kitchenKept =
+    keep.indexOf("wb-mr6cu_74/K1") !== -1 || keep.indexOf("wb-mr6cu_74/K2") !== -1;
+
+  sablabLights.turnOffAllExcept(exceptions);
+
+  if (kitchenHadLight && !kitchenKept) {
+    turnOffKitchenHood("выкл весь свет");
+  }
+}
+
+//----------------- СПАЛЬНЯ (основной: wb-mcm8_72 / Input 5 + у кровати: Input 1) ---
 // 1 клик: если горит основной (K6) или бра (K4) -> гасит оба; иначе включает оба (основной K6 + бра K4)
 defineRule("Light_BedRoom_Main_Toggle", {
-  whenChanged: "wb-mcm8_72/Input 5 Single Press Counter",
+  whenChanged: [
+    "wb-mcm8_72/Input 5 Single Press Counter",
+    "wb-mcm8_72/Input 1 Single Press Counter"
+  ],
   then: function () {
     if (!isReady()) return;
     if (dev["wb-mr6cu_74/K6"] || dev["wb-mr6cu_74/K4"]) {
@@ -38,7 +60,10 @@ defineRule("Light_BedRoom_Main_Toggle", {
 
 // 2 клика: альтернативный свет — Бра (K4) отдельно от верхнего света
 defineRule("Light_BedRoom_Main_Double", {
-  whenChanged: "wb-mcm8_72/Input 5 Double Press Counter",
+  whenChanged: [
+    "wb-mcm8_72/Input 5 Double Press Counter",
+    "wb-mcm8_72/Input 1 Double Press Counter"
+  ],
   then: function () {
     if (!isReady()) return;
     dev["wb-mr6cu_74/K4"] = !dev["wb-mr6cu_74/K4"];
@@ -47,15 +72,15 @@ defineRule("Light_BedRoom_Main_Double", {
 
 // Долгое: выключить весь свет в квартире (удобно перед сном)
 defineRule("Light_BedRoom_Main_Long", {
-  whenChanged: "wb-mcm8_72/Input 5 Long Press Counter",
+  whenChanged: [
+    "wb-mcm8_72/Input 5 Long Press Counter",
+    "wb-mcm8_72/Input 1 Long Press Counter"
+  ],
   then: function () {
     if (!isReady()) return;
     turnOffAllExcept();
   }
 });
-
-//----------------- СПАЛЬНЯ. Выключатель у кровати (отключён) -----------------
-// Временно закомментировано, пока дочка растёт и кликает (wb-mcm8_72 / Input 1)
 
 //----------------- ГОСТИНАЯ (wb-mcm8_82 / Input 7) ---------------------------
 // 1 клик: свет гостиной (K6)
@@ -88,11 +113,19 @@ defineRule("Light_ChildRoom_Toggle", {
   }
 });
 
-// 2 клика: свободно
-// Долгое: отключено (защита от случайного гашения квартиры ребёнком)
+// 2 клика: свободно (1 линия света в комнате)
+
+// Долгое: выключить весь свет, кроме детской (K5)
+defineRule("Light_ChildRoom_Long", {
+  whenChanged: "wb-mcm8_72/Input 8 Long Press Counter",
+  then: function () {
+    if (!isReady()) return;
+    turnOffAllExcept("wb-mr6cu_168/K5");
+  }
+});
 
 //----------------- КУХНЯ (wb-mcm8_82 / Input 8) ------------------------------
-// 1 клик: если горит любая линия (K1 стол или K2 РЗ) -> гасит обе; иначе включает РЗ (K2)
+// 1 клик: если горит любая линия (K1 стол или K2 РЗ) -> гасит обе и отключает вытяжку кухни; иначе включает РЗ (K2)
 defineRule("Light_Kitchen_Toggle", {
   whenChanged: "wb-mcm8_82/Input 8 Single Press Counter",
   then: function () {
@@ -100,13 +133,15 @@ defineRule("Light_Kitchen_Toggle", {
     if (dev["wb-mr6cu_74/K1"] || dev["wb-mr6cu_74/K2"]) {
       dev["wb-mr6cu_74/K1"] = false;
       dev["wb-mr6cu_74/K2"] = false;
+      turnOffKitchenHood("кухня 1 клик");
     } else {
       dev["wb-mr6cu_74/K2"] = true;
     }
   }
 });
 
-// 2 клика: альтернативный свет — если горит РЗ (K2), включает Стол (K1) и гасит РЗ; иначе переключает Стол (K1)
+// 2 клика: альтернативный свет — если горит РЗ (K2), включает Стол (K1) и гасит РЗ;
+//          иначе переключает Стол (K1) (при выключении последнего света отключает вытяжку кухни)
 defineRule("Light_Kitchen_Double", {
   whenChanged: "wb-mcm8_82/Input 8 Double Press Counter",
   then: function () {
@@ -115,7 +150,11 @@ defineRule("Light_Kitchen_Double", {
       dev["wb-mr6cu_74/K1"] = true;
       dev["wb-mr6cu_74/K2"] = false;
     } else {
-      dev["wb-mr6cu_74/K1"] = !dev["wb-mr6cu_74/K1"];
+      var nextK1 = !dev["wb-mr6cu_74/K1"];
+      dev["wb-mr6cu_74/K1"] = nextK1;
+      if (!nextK1) {
+        turnOffKitchenHood("кухня 2 клика");
+      }
     }
   }
 });
@@ -129,7 +168,8 @@ defineRule("Light_Kitchen_Long", {
   }
 });
 
-//----------------- ВАННАЯ (без изменений — привычная схема) ------------------
+//----------------- ВАННАЯ (wb-mcm8_82 / Input 3 + Button3) -------------------
+// 1 клик: если зеркало (K3) включено -> гасит и основной (K2), и зеркало (K3); иначе включает зеркало (K3)
 defineRule("Light_BathRoom_Toggle", {
   whenChanged: "wb-mcm8_82/Input 3 Single Press Counter",
   then: function () {
@@ -143,19 +183,21 @@ defineRule("Light_BathRoom_Toggle", {
   }
 });
 
-defineRule("Light_BathRoom_Long", {
-  whenChanged: "wb-mcm8_82/Input 3 Long Press Counter",
+// 2 клика: альтернативный свет — основной свет ванной (K2)
+defineRule("Light_BathRoom_Double", {
+  whenChanged: "wb-mcm8_82/Input 3 Double Press Counter",
   then: function () {
     if (!isReady()) return;
     dev["wb-mr6cu_168/K2"] = !dev["wb-mr6cu_168/K2"];
   }
 });
 
-defineRule("Light_BathRoom_Double", {
-  whenChanged: "wb-mcm8_82/Input 3 Double Press Counter",
+// Долгое: выключить весь свет, кроме ванной (оставляет текущие линии K2/K3)
+defineRule("Light_BathRoom_Long", {
+  whenChanged: "wb-mcm8_82/Input 3 Long Press Counter",
   then: function () {
     if (!isReady()) return;
-    turnOffAllExcept("wb-mr6cu_168/K2");
+    turnOffAllExcept(["wb-mr6cu_168/K2", "wb-mr6cu_168/K3"]);
   }
 });
 
