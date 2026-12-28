@@ -128,6 +128,7 @@ public class AuthFilter extends OncePerRequestFilter {
         || path.equals("/api/v1/snapshot")
         || path.equals("/api/v1/relays")
         || path.equals("/api/v1/sensors")
+        || path.equals("/api/v1/settings/ui")
         || (path.startsWith("/api/v1/sensors/") && !path.substring("/api/v1/sensors/".length()).contains("/"));
   }
 

@@ -27,6 +27,15 @@ if [[ -f "${CFG}/packages/pc_wol_mqtt.yaml" ]]; then
     rm -f "${CFG}/packages/pc_wol_mqtt.yaml"
   fi
 fi
+if [[ -f "${CFG}/packages/kitchen_hood_mqtt.yaml" ]]; then
+  if [[ -n "${KITCHEN_HOOD_IP:-}" ]]; then
+    sed -i \
+      -e "s|__KITCHEN_HOOD_IP__|${KITCHEN_HOOD_IP}|g" \
+      "${CFG}/packages/kitchen_hood_mqtt.yaml"
+  else
+    rm -f "${CFG}/packages/kitchen_hood_mqtt.yaml"
+  fi
+fi
 rm -rf "${CFG}/custom_components/asp100"
 cp -a "${ROOT}/homeassistant/custom_components/asp100" "${CFG}/custom_components/asp100"
 

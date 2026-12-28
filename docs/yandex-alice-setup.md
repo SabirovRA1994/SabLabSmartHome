@@ -52,6 +52,7 @@ Home Assistant (:8123, yandex_smart_home + wb_mqtt_entities)
 | Свет | `light.wb_kids` | Свет в детской | Детская |
 | Свет | `light.wb_living` | Свет в гостиной | Гостиная |
 | Вытяжка | `fan.wb_bath_hood` | Вытяжка | Ванная |
+| Вытяжка | `switch.wb_kitchen_hood` | Вытяжка *(только выкл, сброс 5 с)* | Кухня |
 | Сцены | `switch.wb_new_year` | С наступающим | Гостиная |
 | Сцены | `switch.wb_air_out` | Проветрить | Гостиная |
 | Приточки | `climate.spalnia_brizer_spalnia` | Приточка | Спальня |

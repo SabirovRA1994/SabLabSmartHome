@@ -20,8 +20,9 @@ yandex_smart_home:
       - light.wb_bathroom_mirror
       - light.wb_kids
       - light.wb_living
-      # Вытяжка и сцены (Wiren Board)
+      # Вытяжки и сцены (Wiren Board / Tasmota)
       - fan.wb_bath_hood
+      - switch.wb_kitchen_hood
       - switch.wb_new_year
       - switch.wb_air_out
       # Приточки Ballu ASP-100
@@ -83,10 +84,14 @@ yandex_smart_home:
       room: "Гостиная"
       type: devices.types.light
 
-    # --- Вытяжка и сцены ---
+    # --- Вытяжки и сцены ---
     fan.wb_bath_hood:
       name: "Вытяжка"
       room: "Ванная"
+      type: devices.types.ventilation.fan
+    switch.wb_kitchen_hood:
+      name: "Вытяжка"
+      room: "Кухня"
       type: devices.types.ventilation.fan
     switch.wb_new_year:
       name: "С наступающим"

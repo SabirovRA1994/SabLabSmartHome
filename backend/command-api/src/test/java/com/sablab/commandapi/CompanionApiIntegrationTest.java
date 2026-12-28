@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -708,5 +709,53 @@ class CompanionApiIntegrationTest {
     } finally {
       vacuumSchedules.setClockForTest(null);
     }
+  }
+
+  @Test
+  void uiSettingsHumidifierRoomCanBeReadAndUpdatedByOwner() throws Exception {
+    MvcResult loginRes =
+        mvc.perform(
+                post("/api/v1/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"login": "owner", "password": "testpassword123"}
+                        """))
+            .andExpect(status().isOk())
+            .andReturn();
+    Cookie ownerCookie = loginRes.getResponse().getCookie("sablab_session");
+    org.junit.jupiter.api.Assertions.assertNotNull(ownerCookie);
+
+    mvc.perform(get("/api/v1/settings/ui").cookie(ownerCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.humidifier_room", is("bed")));
+
+    mvc.perform(
+            put("/api/v1/settings/ui/humidifier_room")
+                .cookie(ownerCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "liv"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.humidifier_room", is("liv")));
+
+    mvc.perform(
+            put("/api/v1/settings/ui/humidifier_room")
+                .cookie(ownerCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "invalid_room"}
+                    """))
+        .andExpect(status().isBadRequest());
+
+    // Restore default
+    mvc.perform(
+            put("/api/v1/settings/ui/humidifier_room")
+                .cookie(ownerCookie)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value": "bed"}
+                    """))
+        .andExpect(status().isOk());
   }
 }
