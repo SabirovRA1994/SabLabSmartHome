@@ -38,9 +38,11 @@ yandex_smart_home:
       - climate.wb_trv_bedroom
       - climate.wb_trv_kids
       - climate.wb_trv_kitchen
-      # Комнатные датчики климата (агрегируются в 2 устройства через properties)
+      # Комнатные датчики климата (агрегируются в 4 устройства через properties)
       - sensor.wb_bedroom_temperature
       - sensor.wb_living_temperature
+      - sensor.wb_kitchen_temperature
+      - sensor.wb_bathroom_temperature
 
   entity_config:
     # --- Свет ---
@@ -171,3 +173,22 @@ yandex_smart_home:
           entity: sensor.wb_living_humidity
         - type: co2_level
           entity: sensor.wb_living_co2
+    # --- Комнатные датчики климата (RS-485 Modbus) ---
+    sensor.wb_kitchen_temperature:
+      name: "Климат"
+      room: "Кухня"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_kitchen_temperature
+        - type: humidity
+          entity: sensor.wb_kitchen_humidity
+    sensor.wb_bathroom_temperature:
+      name: "Климат"
+      room: "Ванная"
+      type: devices.types.sensor.climate
+      properties:
+        - type: temperature
+          entity: sensor.wb_bathroom_temperature
+        - type: humidity
+          entity: sensor.wb_bathroom_humidity

@@ -66,6 +66,8 @@ Home Assistant (:8123, yandex_smart_home + wb_mqtt_entities)
 | Радиаторы | `climate.wb_trv_kitchen` | Радиатор | Кухня |
 | Датчики | `sensor.wb_bedroom_temperature` (+ влажность, CO₂) | Климат | Спальня |
 | Датчики | `sensor.wb_living_temperature` (+ влажность, CO₂) | Климат | Гостиная |
+| Датчики | `sensor.wb_kitchen_temperature` (+ влажность) | Климат | Кухня |
+| Датчики | `sensor.wb_bathroom_temperature` (+ влажность) | Климат | Ванная |
 
 > **Запрещено к пробросу (`AGENTS.md`):** кран подачи воды (`water-valve`), `leakage-mode`, `leakage-reset`, `v-out`, газосигнализатор (`wb-modbus-1-0`), охрана (`HomeState` / `Security`) и сигнализация шлюза `lumi_ru_*` **не включены** ни в `wb_mqtt_entities.yaml`, ни в `yandex_smart_home.yaml`.
 
