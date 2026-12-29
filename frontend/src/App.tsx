@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   AuthRequiredError,
+  addCycleEntry,
   createVacuumSchedule,
+  deleteCycleEntry,
   deleteVacuumSchedule,
+  fetchCycleState,
   fetchMe,
   fetchShoppingOverview,
   fetchSnapshot,
@@ -24,9 +27,11 @@ import {
   setTrashNeeded,
   toggleTask,
   toggleVacuumSchedule,
+  updateCycleSettings,
   updateUiSetting,
   type AuthUser,
   type CreateVacuumScheduleInput,
+  type CycleState,
   type FamilyUser,
   type HouseholdTask,
   type HumidifierRoom,
@@ -60,6 +65,7 @@ import {
   mergeGuestOverrides,
   type GuestOverrides,
 } from './guestDemo'
+import { CycleIndicatorDot, CycleSettingsCard, CycleTrackerModal } from './CycleTracker'
 import { MarkdownView } from './MarkdownView'
 import { MQTT_TOPIC_GROUPS } from './mqttCatalog'
 import { useScreenWakeLock } from './wakeLock'
@@ -462,6 +468,9 @@ function App() {
       return 'bed'
     }
   })
+  const [cycleState, setCycleState] = useState<CycleState | null>(null)
+  const [cycleModalOpen, setCycleModalOpen] = useState(false)
+  const [cycleBusy, setCycleBusy] = useState(false)
   const [trash, setTrash] = useState<TrashStatus | null>(null)
   const [trashDoorBannerOpen, setTrashDoorBannerOpen] = useState(false)
   const lastSeenRemindedAt = useRef<string | null>(null)
@@ -556,6 +565,8 @@ function App() {
       setTasks(createGuestTasks())
       setTaskTopics(createGuestTaskTopics())
       setVacuumSchedules(createGuestVacuumSchedules())
+      setCycleState(null)
+      setCycleModalOpen(false)
       setTrash(createGuestTrash())
       return
     }
@@ -611,6 +622,66 @@ function App() {
         setToast(msg)
       }
     })
+  }
+
+  async function handleAddCycleEntry(startDate?: string) {
+    if (isGuest) {
+      return
+    }
+    setCycleBusy(true)
+    try {
+      const updated = await addCycleEntry(startDate)
+      setCycleState(updated)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось сохранить дату цикла')
+    } finally {
+      setCycleBusy(false)
+    }
+  }
+
+  async function handleDeleteCycleEntry(id: number) {
+    if (isGuest) {
+      return
+    }
+    setCycleBusy(true)
+    try {
+      const updated = await deleteCycleEntry(id)
+      setCycleState(updated)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось удалить запись цикла')
+    } finally {
+      setCycleBusy(false)
+    }
+  }
+
+  async function handleUpdateCycleSettings(input: {
+    cycleLengthDays?: number
+    indicatorVisible?: boolean
+  }) {
+    if (isGuest) {
+      return
+    }
+    setCycleBusy(true)
+    try {
+      const updated = await updateCycleSettings(input)
+      setCycleState(updated)
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setUser(null)
+        return
+      }
+      setToast(err instanceof Error ? err.message : 'Не удалось обновить настройки цикла')
+    } finally {
+      setCycleBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -687,7 +758,7 @@ function App() {
 
       // Companion state (PostgreSQL) — kept isolated so hardware controls stay resilient
       try {
-        const [shopData, tasksData, topicsData, trashData, vacData, uiData] = await Promise.all([
+        const [shopData, tasksData, topicsData, trashData, vacData, uiData, cycleData] = await Promise.all([
           fetchShoppingOverview(),
           fetchTasks(),
           fetchTaskTopics().catch((err: unknown) => {
@@ -704,6 +775,12 @@ function App() {
             return null
           }),
           fetchUiSettings().catch((err: unknown) => {
+            if (err instanceof AuthRequiredError) {
+              throw err
+            }
+            return null
+          }),
+          fetchCycleState().catch((err: unknown) => {
             if (err instanceof AuthRequiredError) {
               throw err
             }
@@ -728,6 +805,9 @@ function App() {
             } catch {
               // ignore storage errors
             }
+          }
+          if (cycleData !== null) {
+            setCycleState(cycleData)
           }
         }
       } catch (err) {
@@ -1588,6 +1668,8 @@ function App() {
     setGuestDemoDirty(false)
     setUser(null)
     setSnapshot(null)
+    setCycleState(null)
+    setCycleModalOpen(false)
   }
 
   if (user === undefined) {
@@ -1762,6 +1844,8 @@ function App() {
             }}
             trashNeeded={Boolean(trash?.needed)}
             onTrashToggle={() => void toggleTrashFlag()}
+            cycleState={!isGuest ? cycleState : null}
+            onOpenCycle={() => setCycleModalOpen(true)}
             busy={busy}
             apiOk={apiOk}
             onToggle={toggleRelay}
@@ -1821,6 +1905,10 @@ function App() {
             onToggle={toggleRelay}
             humidifierRoom={humidifierRoom}
             onChangeHumidifierRoom={handleChangeHumidifierRoom}
+            cycleState={!isGuest ? cycleState : null}
+            cycleBusy={cycleBusy}
+            onToggleCycleVisible={(next) => void handleUpdateCycleSettings({ indicatorVisible: next })}
+            onOpenCycleModal={() => setCycleModalOpen(true)}
             taskTopics={taskTopics}
             isGuest={isGuest}
             onTaskTopicsChanged={handleTaskTopicsChanged}
@@ -1919,6 +2007,17 @@ function App() {
           </p>
         ) : null}
       </main>
+
+      {!isGuest && cycleModalOpen && cycleState ? (
+        <CycleTrackerModal
+          state={cycleState}
+          busy={cycleBusy}
+          onAddEntry={handleAddCycleEntry}
+          onDeleteEntry={handleDeleteCycleEntry}
+          onUpdateSettings={handleUpdateCycleSettings}
+          onClose={() => setCycleModalOpen(false)}
+        />
+      ) : null}
 
       {trashDoorBannerOpen && trash?.needed ? (
         <TrashDoorAlertModal
@@ -2036,6 +2135,8 @@ function HomePage({
   onOpenTasks,
   trashNeeded,
   onTrashToggle,
+  cycleState,
+  onOpenCycle,
   busy,
   apiOk,
   onToggle,
@@ -2055,6 +2156,8 @@ function HomePage({
   onOpenTasks: (tab: 'tasks' | 'calendar') => void
   trashNeeded: boolean
   onTrashToggle: () => void
+  cycleState: CycleState | null
+  onOpenCycle: () => void
   busy: Record<string, boolean>
   apiOk: boolean
   onToggle: (id: string, next: boolean) => void
@@ -2218,11 +2321,20 @@ function HomePage({
     <div className="page">
       <header className="page-head home-page-head">
         <p className="eyebrow">SabLab Remote</p>
-        <TrashChipButton
-          className="mobile-trash-btn"
-          trashNeeded={trashNeeded}
-          onTrashToggle={onTrashToggle}
-        />
+        <div className="mobile-head-actions">
+          {cycleState && cycleState.indicatorVisible ? (
+            <CycleIndicatorDot
+              className="mobile-cycle-dot"
+              state={cycleState}
+              onClick={onOpenCycle}
+            />
+          ) : null}
+          <TrashChipButton
+            className="mobile-trash-btn"
+            trashNeeded={trashNeeded}
+            onTrashToggle={onTrashToggle}
+          />
+        </div>
         <section className="status-strip desktop-status" aria-label="Состояние дома">
           <time className="status-clock" dateTime={clock.iso}>
             <span className="clock-date">{clock.date}</span>
@@ -2243,6 +2355,9 @@ function HomePage({
             homeMode={homeMode}
             securityState={securityState}
           />
+          {cycleState && cycleState.indicatorVisible ? (
+            <CycleIndicatorDot state={cycleState} onClick={onOpenCycle} />
+          ) : null}
         </section>
       </header>
 
@@ -4803,6 +4918,10 @@ function SystemPage({
   onToggle,
   humidifierRoom,
   onChangeHumidifierRoom,
+  cycleState,
+  cycleBusy,
+  onToggleCycleVisible,
+  onOpenCycleModal,
   taskTopics,
   isGuest,
   onTaskTopicsChanged,
@@ -4817,6 +4936,10 @@ function SystemPage({
   onToggle: (id: string, next: boolean) => void
   humidifierRoom: HumidifierRoom
   onChangeHumidifierRoom: (next: HumidifierRoom) => void
+  cycleState: CycleState | null
+  cycleBusy: boolean
+  onToggleCycleVisible: (next: boolean) => void
+  onOpenCycleModal: () => void
   taskTopics: TaskTopic[]
   isGuest: boolean
   onTaskTopicsChanged: (next: TaskTopic[]) => void
@@ -5111,6 +5234,18 @@ function SystemPage({
             </div>
           </article>
         </section>
+
+        {!isGuest ? (
+          <section className="block">
+            <h2>Цикл</h2>
+            <CycleSettingsCard
+              state={cycleState}
+              busy={cycleBusy}
+              onToggleVisible={onToggleCycleVisible}
+              onOpenModal={onOpenCycleModal}
+            />
+          </section>
+        ) : null}
 
         <section className="block">
           <h2>Темы дел</h2>

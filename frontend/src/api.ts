@@ -688,6 +688,59 @@ export function updateUiSetting(key: string, value: string): Promise<Record<stri
   })
 }
 
+export type CycleColor = 'orange' | 'green' | 'blue' | 'red' | 'none'
+
+export type CycleEntry = {
+  id: number
+  startDate: string
+  lengthDays: number | null
+}
+
+export type CycleState = {
+  cycleLengthDays: number
+  indicatorVisible: boolean
+  today: string
+  lastStartDate: string | null
+  autoRolled: boolean
+  dayOfCycle: number | null
+  weekNumber: number | null
+  color: CycleColor
+  nextExpectedDate: string | null
+  upcomingDates: string[]
+  overdueDays: number
+  averageLengthDays: number | null
+  entries: CycleEntry[]
+}
+
+export function fetchCycleState(): Promise<CycleState> {
+  return requestJson<CycleState>('/api/v1/cycle')
+}
+
+export function addCycleEntry(startDate?: string): Promise<CycleState> {
+  return requestJson<CycleState>('/api/v1/cycle/current-start', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(startDate ? { startDate } : {}),
+  })
+}
+
+export function deleteCycleEntry(id: number): Promise<CycleState> {
+  return requestJson<CycleState>(`/api/v1/cycle/entries/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function updateCycleSettings(input: {
+  cycleLengthDays?: number
+  indicatorVisible?: boolean
+}): Promise<CycleState> {
+  return requestJson<CycleState>('/api/v1/cycle/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
 export type VoiceTimings = {
   sttMs?: number
   llmMs?: number

@@ -43,6 +43,7 @@ class CompanionApiIntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
   @Autowired private VacuumScheduleService vacuumSchedules;
+  @Autowired private CycleTrackerService cycleTracker;
   @MockitoBean private MqttCommandPublisher mqtt;
 
   @Test
@@ -757,5 +758,190 @@ class CompanionApiIntegrationTest {
                     {"value": "bed"}
                     """))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void cycleTrackerCalculatesProportionalQuartersAndBlocksGuests() throws Exception {
+    // Companion token is NOT allowed on private /api/v1/cycle
+    mvc.perform(get("/api/v1/cycle").header("X-Companion-Token", BOT_TOKEN))
+        .andExpect(status().isUnauthorized());
+
+    MvcResult loginRes =
+        mvc.perform(
+                post("/api/v1/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"login": "owner", "password": "testpassword123"}
+                        """))
+            .andExpect(status().isOk())
+            .andReturn();
+    Cookie ownerCookie = loginRes.getResponse().getCookie("sablab_session");
+    org.junit.jupiter.api.Assertions.assertNotNull(ownerCookie);
+
+    java.time.ZoneId msk = java.time.ZoneId.of("Europe/Moscow");
+    try {
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 1, 10, 0, 0, 0, msk).toInstant(), msk));
+
+      // Initial empty state
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.cycleLengthDays", is(28)))
+          .andExpect(jsonPath("$.indicatorVisible", is(true)))
+          .andExpect(jsonPath("$.color", is("none")));
+
+      // Record start date 2026-12-01 (day 1 -> week 1 orange)
+      MvcResult addRes =
+          mvc.perform(
+                  post("/api/v1/cycle/entries")
+                      .cookie(ownerCookie)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("""
+                          {"startDate": "2026-12-01"}
+                          """))
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.dayOfCycle", is(1)))
+              .andExpect(jsonPath("$.weekNumber", is(1)))
+              .andExpect(jsonPath("$.color", is("orange")))
+              .andExpect(jsonPath("$.nextExpectedDate", is("2026-12-29")))
+              .andReturn();
+      long entryId =
+          mapper.readTree(addRes.getResponse().getContentAsString())
+              .get("entries")
+              .get(0)
+              .get("id")
+              .asLong();
+
+      // Day 8 -> week 2 green
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 8, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.dayOfCycle", is(8)))
+          .andExpect(jsonPath("$.weekNumber", is(2)))
+          .andExpect(jsonPath("$.color", is("green")));
+
+      // Day 15 -> week 3 blue
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 15, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.dayOfCycle", is(15)))
+          .andExpect(jsonPath("$.weekNumber", is(3)))
+          .andExpect(jsonPath("$.color", is("blue")));
+
+      // Day 22 -> week 4 red
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 22, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.dayOfCycle", is(22)))
+          .andExpect(jsonPath("$.weekNumber", is(4)))
+          .andExpect(jsonPath("$.color", is("red")))
+          .andExpect(jsonPath("$.overdueDays", is(0)));
+
+      // Day 30 (2026-12-30) -> auto-rolls over on planned 2026-12-29 to day 2, week 1 orange!
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 30, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.lastStartDate", is("2026-12-29")))
+          .andExpect(jsonPath("$.autoRolled", is(true)))
+          .andExpect(jsonPath("$.dayOfCycle", is(2)))
+          .andExpect(jsonPath("$.weekNumber", is(1)))
+          .andExpect(jsonPath("$.color", is("orange")))
+          .andExpect(jsonPath("$.nextExpectedDate", is("2027-01-26")))
+          .andExpect(jsonPath("$.upcomingDates[0]", is("2027-01-26")))
+          .andExpect(jsonPath("$.upcomingDates[1]", is("2027-02-23")));
+
+      // Editing the auto-rolled start date to actual 2026-12-27 confirms it & rebuilds upcoming plans
+      MvcResult adjustedRes =
+          mvc.perform(
+                  put("/api/v1/cycle/current-start")
+                      .cookie(ownerCookie)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("""
+                          {"startDate": "2026-12-27"}
+                          """))
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.lastStartDate", is("2026-12-27")))
+              .andExpect(jsonPath("$.autoRolled", is(false)))
+              .andExpect(jsonPath("$.dayOfCycle", is(4)))
+              .andExpect(jsonPath("$.nextExpectedDate", is("2027-01-24")))
+              .andExpect(jsonPath("$.upcomingDates[0]", is("2027-01-24")))
+              .andExpect(jsonPath("$.upcomingDates[1]", is("2027-02-21")))
+              .andReturn();
+      long adjustedEntryId =
+          mapper.readTree(adjustedRes.getResponse().getContentAsString())
+              .get("entries")
+              .get(0)
+              .get("id")
+              .asLong();
+
+      // Correcting the confirmed start date by 1 day updates in place (no duplicate entry)
+      mvc.perform(
+              put("/api/v1/cycle/current-start")
+                  .cookie(ownerCookie)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("""
+                      {"startDate": "2026-12-26"}
+                      """))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.lastStartDate", is("2026-12-26")))
+          .andExpect(jsonPath("$.nextExpectedDate", is("2027-01-23")))
+          .andExpect(jsonPath("$.entries", hasSize(2)));
+
+      // Clean up second entry before 30-day quarter check
+      mvc.perform(delete("/api/v1/cycle/entries/" + adjustedEntryId).cookie(ownerCookie))
+          .andExpect(status().isOk());
+
+      // Proportional quarters for 30-day cycle: day 8 is still week 1 orange, day 9 is week 2 green
+      mvc.perform(
+              put("/api/v1/cycle/settings")
+                  .cookie(ownerCookie)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("""
+                      {"cycleLengthDays": 30, "indicatorVisible": false}
+                      """))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.cycleLengthDays", is(30)))
+          .andExpect(jsonPath("$.indicatorVisible", is(false)));
+
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 8, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.weekNumber", is(1)))
+          .andExpect(jsonPath("$.color", is("orange")));
+
+      cycleTracker.setClockForTest(
+          java.time.Clock.fixed(
+              java.time.ZonedDateTime.of(2026, 12, 9, 10, 0, 0, 0, msk).toInstant(), msk));
+      mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.weekNumber", is(2)))
+          .andExpect(jsonPath("$.color", is("green")));
+
+      // Cleanup
+      mvc.perform(delete("/api/v1/cycle/entries/" + entryId).cookie(ownerCookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.color", is("none")));
+      mvc.perform(
+              put("/api/v1/cycle/settings")
+                  .cookie(ownerCookie)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("""
+                      {"cycleLengthDays": 28, "indicatorVisible": true}
+                      """))
+          .andExpect(status().isOk());
+    } finally {
+      cycleTracker.setClockForTest(null);
+    }
   }
 }
