@@ -42,6 +42,28 @@ function addDaysIso(iso: string, days: number): string {
   return `${y}-${m}-${d}`
 }
 
+function formatEntryBadge(
+  entry: CycleState['entries'][number],
+  index: number,
+  total: number,
+  today: string,
+): string {
+  if (entry.startDate > today) {
+    return 'откорректированная'
+  }
+  const isOldest = index === total - 1
+  if (total === 1) {
+    return 'стартовая'
+  }
+  if (isOldest) {
+    return entry.lengthDays ? `стартовая · ${entry.lengthDays} дн.` : 'стартовая'
+  }
+  if (index === 0) {
+    return 'откорректированная'
+  }
+  return entry.lengthDays ? `${entry.lengthDays} дн.` : 'откорректированная'
+}
+
 export function CycleIndicatorDot({
   state,
   onClick,
@@ -106,6 +128,7 @@ export function CycleTrackerModal({
     dateValue && (dateValue !== state.lastStartDate || state.autoRolled),
   )
   const upcoming = state.upcomingDates ?? []
+  const recentEntries = state.entries.slice(0, 6)
 
   return (
     <div className="modal-scrim" role="presentation" onClick={onClose}>
@@ -195,7 +218,7 @@ export function CycleTrackerModal({
             ) : (
               <>
                 <p className="cycle-empty-note">
-                  Укажите первую дату начала — дальше плановая дата будет подхватываться автоматически, и её всегда можно скорректировать.
+                  Укажите стартовую дату — дальше плановая дата будет подхватываться автоматически, и её всегда можно скорректировать в настройках ниже.
                 </p>
                 <div className="cycle-weeks-bar" aria-hidden="true">
                   {WEEK_META.map((item) => (
@@ -209,138 +232,139 @@ export function CycleTrackerModal({
             )}
           </div>
 
-          <div className="cycle-actions">
-            <form
-              className="cycle-date-form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!dateValue) {
-                  return
-                }
-                void onAddEntry(dateValue).then(() => setDraftDate(null))
-              }}
-            >
-              <label className="cycle-date-label">
-                <span>
-                  {hasCycle
-                    ? 'Дата начала текущего цикла (изменение перестроит план)'
-                    : 'Дата начала цикла'}
-                </span>
-                <input
-                  type="date"
-                  className="cycle-date-input"
-                  value={dateValue}
-                  max={maxSelectableDate}
-                  disabled={busy}
-                  onChange={(event) => setDraftDate(event.target.value)}
-                />
-              </label>
-              <button
-                type="submit"
-                className="companion-btn is-primary"
-                disabled={busy || !dateValue || (!isDateChanged && hasCycle)}
-              >
-                {hasCycle && state.autoRolled && dateValue === state.lastStartDate
-                  ? 'Подтвердить'
-                  : 'Сохранить'}
-              </button>
-            </form>
-
-            {state.lastStartDate !== state.today ? (
-              <button
-                type="button"
-                className="companion-btn cycle-today-btn"
-                disabled={busy}
-                onClick={() => void onAddEntry(state.today).then(() => setDraftDate(null))}
-              >
-                Сдвинуть начало на сегодня ({formatRuShortDate(state.today)})
-              </button>
-            ) : null}
-          </div>
-
-          <div className="cycle-settings-row">
-            <div className="cycle-length-control">
-              <span className="cycle-control-label">Длина цикла</span>
-              <div className="cycle-stepper">
-                <button
-                  type="button"
-                  className="companion-pill"
-                  aria-label="Уменьшить длину цикла"
-                  disabled={busy || state.cycleLengthDays <= 21}
-                  onClick={() =>
-                    void onUpdateSettings({ cycleLengthDays: state.cycleLengthDays - 1 })
-                  }
-                >
-                  −
-                </button>
-                <strong className="cycle-length-val">{state.cycleLengthDays} дн.</strong>
-                <button
-                  type="button"
-                  className="companion-pill"
-                  aria-label="Увеличить длину цикла"
-                  disabled={busy || state.cycleLengthDays >= 45}
-                  onClick={() =>
-                    void onUpdateSettings({ cycleLengthDays: state.cycleLengthDays + 1 })
-                  }
-                >
-                  +
-                </button>
-                {state.averageLengthDays && state.averageLengthDays !== state.cycleLengthDays ? (
-                  <button
-                    type="button"
-                    className="companion-pill"
-                    disabled={busy}
-                    onClick={() =>
-                      void onUpdateSettings({ cycleLengthDays: state.averageLengthDays ?? 28 })
-                    }
-                  >
-                    Средн. ({state.averageLengthDays})
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
+          {state.lastStartDate !== state.today ? (
             <button
               type="button"
-              className={state.indicatorVisible ? 'task-topic-chip is-active' : 'task-topic-chip'}
-              aria-pressed={state.indicatorVisible}
+              className="companion-btn is-primary cycle-today-btn"
               disabled={busy}
-              onClick={() =>
-                void onUpdateSettings({ indicatorVisible: !state.indicatorVisible })
-              }
+              onClick={() => void onAddEntry(state.today).then(() => setDraftDate(null))}
             >
-              Точка на главной: {state.indicatorVisible ? 'Вкл' : 'Выкл'}
+              Сдвинуть начало на сегодня ({formatRuShortDate(state.today)})
             </button>
-          </div>
+          ) : null}
 
-          {state.entries.length > 0 ? (
-            <div className="cycle-history">
-              <p className="cycle-history-title">Зафиксированные даты</p>
-              <ul className="cycle-history-list">
-                {state.entries.slice(0, 6).map((entry) => (
-                  <li key={entry.id} className="cycle-history-item">
-                    <span>{formatRuDate(entry.startDate)}</span>
-                    <span className="cycle-history-len">
-                      {entry.startDate > state.today
-                        ? 'перенос плана'
-                        : entry.lengthDays
-                          ? `${entry.lengthDays} дн.`
-                          : 'базовая'}
-                    </span>
+          <details className="cycle-settings-spoiler" open={!hasCycle}>
+            <summary className="cycle-settings-summary">
+              <span>Настройки</span>
+              <span className="cycle-settings-hint">Дата · длина · история</span>
+            </summary>
+
+            <div className="cycle-settings-body">
+              <form
+                className="cycle-date-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!dateValue) {
+                    return
+                  }
+                  void onAddEntry(dateValue).then(() => setDraftDate(null))
+                }}
+              >
+                <label className="cycle-date-label">
+                  <span>
+                    {hasCycle
+                      ? 'Дата начала текущего цикла (изменение перестроит план)'
+                      : 'Стартовая дата цикла'}
+                  </span>
+                  <input
+                    type="date"
+                    className="cycle-date-input"
+                    value={dateValue}
+                    max={maxSelectableDate}
+                    disabled={busy}
+                    onChange={(event) => setDraftDate(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="companion-btn is-primary"
+                  disabled={busy || !dateValue || (!isDateChanged && hasCycle)}
+                >
+                  Сохранить
+                </button>
+              </form>
+
+              <div className="cycle-settings-row">
+                <div className="cycle-length-control">
+                  <span className="cycle-control-label">Длина цикла</span>
+                  <div className="cycle-stepper">
                     <button
                       type="button"
-                      className="shopping-del"
-                      aria-label={`Удалить запись от ${formatRuDate(entry.startDate)}`}
-                      disabled={busy}
-                      onClick={() => void onDeleteEntry(entry.id)}
+                      className="companion-pill"
+                      aria-label="Уменьшить длину цикла"
+                      disabled={busy || state.cycleLengthDays <= 21}
+                      onClick={() =>
+                        void onUpdateSettings({ cycleLengthDays: state.cycleLengthDays - 1 })
+                      }
                     >
-                      ×
+                      −
                     </button>
-                  </li>
-                ))}
-              </ul>
+                    <strong className="cycle-length-val">{state.cycleLengthDays} дн.</strong>
+                    <button
+                      type="button"
+                      className="companion-pill"
+                      aria-label="Увеличить длину цикла"
+                      disabled={busy || state.cycleLengthDays >= 45}
+                      onClick={() =>
+                        void onUpdateSettings({ cycleLengthDays: state.cycleLengthDays + 1 })
+                      }
+                    >
+                      +
+                    </button>
+                    {state.averageLengthDays && state.averageLengthDays !== state.cycleLengthDays ? (
+                      <button
+                        type="button"
+                        className="companion-pill"
+                        disabled={busy}
+                        onClick={() =>
+                          void onUpdateSettings({ cycleLengthDays: state.averageLengthDays ?? 28 })
+                        }
+                      >
+                        Средн. ({state.averageLengthDays})
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className={state.indicatorVisible ? 'task-topic-chip is-active' : 'task-topic-chip'}
+                  aria-pressed={state.indicatorVisible}
+                  disabled={busy}
+                  onClick={() =>
+                    void onUpdateSettings({ indicatorVisible: !state.indicatorVisible })
+                  }
+                >
+                  Точка на главной: {state.indicatorVisible ? 'Вкл' : 'Выкл'}
+                </button>
+              </div>
+
+              {recentEntries.length > 0 ? (
+                <div className="cycle-history">
+                  <p className="cycle-history-title">Зафиксированные даты</p>
+                  <ul className="cycle-history-list">
+                    {recentEntries.map((entry, idx) => (
+                      <li key={entry.id} className="cycle-history-item">
+                        <span>{formatRuDate(entry.startDate)}</span>
+                        <span className="cycle-history-len">
+                          {formatEntryBadge(entry, idx, state.entries.length, state.today)}
+                        </span>
+                        <button
+                          type="button"
+                          className="shopping-del"
+                          aria-label={`Удалить запись от ${formatRuDate(entry.startDate)}`}
+                          disabled={busy}
+                          onClick={() => void onDeleteEntry(entry.id)}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </details>
         </article>
       </div>
     </div>
