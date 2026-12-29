@@ -2321,20 +2321,11 @@ function HomePage({
     <div className="page">
       <header className="page-head home-page-head">
         <p className="eyebrow">SabLab Remote</p>
-        <div className="mobile-head-actions">
-          {cycleState && cycleState.indicatorVisible ? (
-            <CycleIndicatorDot
-              className="mobile-cycle-dot"
-              state={cycleState}
-              onClick={onOpenCycle}
-            />
-          ) : null}
-          <TrashChipButton
-            className="mobile-trash-btn"
-            trashNeeded={trashNeeded}
-            onTrashToggle={onTrashToggle}
-          />
-        </div>
+        <TrashChipButton
+          className="mobile-trash-btn"
+          trashNeeded={trashNeeded}
+          onTrashToggle={onTrashToggle}
+        />
         <section className="status-strip desktop-status" aria-label="Состояние дома">
           <time className="status-clock" dateTime={clock.iso}>
             <span className="clock-date">{clock.date}</span>
@@ -2355,9 +2346,6 @@ function HomePage({
             homeMode={homeMode}
             securityState={securityState}
           />
-          {cycleState && cycleState.indicatorVisible ? (
-            <CycleIndicatorDot state={cycleState} onClick={onOpenCycle} />
-          ) : null}
         </section>
       </header>
 
@@ -2403,6 +2391,15 @@ function HomePage({
       <section className="safety-bar" aria-label="Погода и безопасность">
         <StreetClimateStrip
           snapshot={snapshot}
+          beforeWeatherSlot={
+            cycleState && cycleState.indicatorVisible ? (
+              <CycleIndicatorDot
+                className="weather-cycle-dot"
+                state={cycleState}
+                onClick={onOpenCycle}
+              />
+            ) : null
+          }
           leftSlot={
             !safetyAlarm || air.level !== 'ok' ? (
               <span className="safety-bar-left-items">
@@ -4668,9 +4665,11 @@ function parseForecast(raw?: string): Array<Record<string, unknown>> {
 function StreetClimateStrip({
   snapshot,
   leftSlot,
+  beforeWeatherSlot,
 }: {
   snapshot: Snapshot | null
   leftSlot?: ReactNode
+  beforeWeatherSlot?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const sensors = snapshot?.sensors
@@ -4688,33 +4687,36 @@ function StreetClimateStrip({
     <div className="street-strip">
       <div className="street-strip-row">
         {leftSlot ? <div className="street-strip-left">{leftSlot}</div> : null}
-        <button
-          type="button"
-          className="street-strip-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="street-strip-icon">
-            {iconUrl ? (
-              <img className="weather-icon" src={iconUrl} alt="" width={24} height={24} />
-            ) : (
-              <IconSun />
-            )}
-          </span>
-          <strong className="street-strip-temp">{tempText}</strong>
-          {feelsText !== '—' ? (
-            <span className="street-strip-part">ощущается {feelsText}</span>
-          ) : null}
-          {condText !== '—' ? (
-            <span className="street-strip-part">· {condText}</span>
-          ) : null}
-          {windText !== '—' ? (
-            <span className="street-strip-part">· ветер {windText}</span>
-          ) : null}
-          <span className="street-strip-caret" aria-hidden="true">
-            {open ? '▴' : '▾'}
-          </span>
-        </button>
+        <div className="street-strip-weather">
+          {beforeWeatherSlot}
+          <button
+            type="button"
+            className="street-strip-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <span className="street-strip-icon">
+              {iconUrl ? (
+                <img className="weather-icon" src={iconUrl} alt="" width={24} height={24} />
+              ) : (
+                <IconSun />
+              )}
+            </span>
+            <strong className="street-strip-temp">{tempText}</strong>
+            {feelsText !== '—' ? (
+              <span className="street-strip-part">ощущается {feelsText}</span>
+            ) : null}
+            {condText !== '—' ? (
+              <span className="street-strip-part">· {condText}</span>
+            ) : null}
+            {windText !== '—' ? (
+              <span className="street-strip-part">· ветер {windText}</span>
+            ) : null}
+            <span className="street-strip-caret" aria-hidden="true">
+              {open ? '▴' : '▾'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {open ? (

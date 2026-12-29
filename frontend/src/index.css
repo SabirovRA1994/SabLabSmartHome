@@ -1138,6 +1138,21 @@ button {
   font-size: 0.82rem;
 }
 
+.street-strip-weather {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.cycle-dot-btn.weather-cycle-dot {
+  margin: 0;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+}
+
 .street-strip-toggle {
   display: -webkit-inline-flex;
   display: inline-flex;
@@ -5355,10 +5370,6 @@ button.tile:disabled {
   cursor: pointer;
 }
 
-.mobile-head-actions {
-  display: none;
-}
-
 .status-chip.mobile-trash-btn {
   display: none;
 }
@@ -5693,23 +5704,12 @@ button.tile:disabled {
     flex-wrap: nowrap;
   }
 
-  .mobile-head-actions {
-    display: -webkit-inline-flex;
-    display: inline-flex;
-    -webkit-align-items: center;
-    align-items: center;
-    gap: 0.45rem;
-    margin: 0 0 0 auto;
-    -webkit-flex: 0 0 auto;
-    flex: 0 0 auto;
-  }
-
   .status-chip.mobile-trash-btn {
     display: -webkit-inline-flex;
     display: inline-flex;
     -webkit-flex: 0 0 auto;
     flex: 0 0 auto;
-    margin: 0;
+    margin: 0 0 0 auto;
   }
 
   .status-chip.mobile-trash-btn.is-loud {
@@ -6285,4 +6285,60 @@ button.tile:disabled {
   margin-left: auto;
   font-size: 0.78rem;
   color: var(--muted);
+}
+
+.cycle-settings-spoiler {
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: rgba(12, 18, 16, 0.3);
+  overflow: hidden;
+}
+
+.cycle-settings-summary {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.55rem 0.85rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cycle-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cycle-settings-summary::after {
+  content: '▾';
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
+.cycle-settings-spoiler[open] .cycle-settings-summary::after {
+  content: '▴';
+}
+
+.cycle-settings-hint {
+  margin-left: auto;
+  margin-right: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.cycle-settings-body {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem 0.85rem;
+  border-top: 1px solid var(--line);
 }
