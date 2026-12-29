@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { type CycleColor, type CycleState } from './api'
 
 const WEEK_META: Array<{ week: number; color: CycleColor; label: string }> = [
-  { week: 1, color: 'orange', label: '1 нед.' },
+  { week: 1, color: 'red', label: '1 нед.' },
   { week: 2, color: 'green', label: '2 нед.' },
   { week: 3, color: 'blue', label: '3 нед.' },
-  { week: 4, color: 'red', label: '4 нед.' },
+  { week: 4, color: 'orange', label: '4 нед.' },
 ]
 
 function formatRuDate(iso?: string | null): string {

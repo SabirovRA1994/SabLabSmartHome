@@ -791,7 +791,7 @@ class CompanionApiIntegrationTest {
           .andExpect(jsonPath("$.indicatorVisible", is(true)))
           .andExpect(jsonPath("$.color", is("none")));
 
-      // Record start date 2026-12-01 (day 1 -> week 1 orange)
+      // Record start date 2026-12-01 (day 1 -> week 1 red)
       MvcResult addRes =
           mvc.perform(
                   post("/api/v1/cycle/entries")
@@ -803,7 +803,7 @@ class CompanionApiIntegrationTest {
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.dayOfCycle", is(1)))
               .andExpect(jsonPath("$.weekNumber", is(1)))
-              .andExpect(jsonPath("$.color", is("orange")))
+              .andExpect(jsonPath("$.color", is("red")))
               .andExpect(jsonPath("$.nextExpectedDate", is("2026-12-29")))
               .andReturn();
       long entryId =
@@ -833,7 +833,7 @@ class CompanionApiIntegrationTest {
           .andExpect(jsonPath("$.weekNumber", is(3)))
           .andExpect(jsonPath("$.color", is("blue")));
 
-      // Day 22 -> week 4 red
+      // Day 22 -> week 4 orange
       cycleTracker.setClockForTest(
           java.time.Clock.fixed(
               java.time.ZonedDateTime.of(2026, 12, 22, 10, 0, 0, 0, msk).toInstant(), msk));
@@ -841,10 +841,10 @@ class CompanionApiIntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.dayOfCycle", is(22)))
           .andExpect(jsonPath("$.weekNumber", is(4)))
-          .andExpect(jsonPath("$.color", is("red")))
+          .andExpect(jsonPath("$.color", is("orange")))
           .andExpect(jsonPath("$.overdueDays", is(0)));
 
-      // Day 30 (2026-12-30) -> auto-rolls over on planned 2026-12-29 to day 2, week 1 orange!
+      // Day 30 (2026-12-30) -> auto-rolls over on planned 2026-12-29 to day 2, week 1 red!
       cycleTracker.setClockForTest(
           java.time.Clock.fixed(
               java.time.ZonedDateTime.of(2026, 12, 30, 10, 0, 0, 0, msk).toInstant(), msk));
@@ -854,7 +854,7 @@ class CompanionApiIntegrationTest {
           .andExpect(jsonPath("$.autoRolled", is(true)))
           .andExpect(jsonPath("$.dayOfCycle", is(2)))
           .andExpect(jsonPath("$.weekNumber", is(1)))
-          .andExpect(jsonPath("$.color", is("orange")))
+          .andExpect(jsonPath("$.color", is("red")))
           .andExpect(jsonPath("$.nextExpectedDate", is("2027-01-26")))
           .andExpect(jsonPath("$.upcomingDates[0]", is("2027-01-26")))
           .andExpect(jsonPath("$.upcomingDates[1]", is("2027-02-23")));
@@ -900,7 +900,7 @@ class CompanionApiIntegrationTest {
       mvc.perform(delete("/api/v1/cycle/entries/" + adjustedEntryId).cookie(ownerCookie))
           .andExpect(status().isOk());
 
-      // Proportional quarters for 30-day cycle: day 8 is still week 1 orange, day 9 is week 2 green
+      // Proportional quarters for 30-day cycle: day 8 is still week 1 red, day 9 is week 2 green
       mvc.perform(
               put("/api/v1/cycle/settings")
                   .cookie(ownerCookie)
@@ -918,7 +918,7 @@ class CompanionApiIntegrationTest {
       mvc.perform(get("/api/v1/cycle").cookie(ownerCookie))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.weekNumber", is(1)))
-          .andExpect(jsonPath("$.color", is("orange")));
+          .andExpect(jsonPath("$.color", is("red")));
 
       cycleTracker.setClockForTest(
           java.time.Clock.fixed(

@@ -174,7 +174,7 @@ public class CycleTrackerService {
 
   /**
    * Proportional split of [1..cycleLen] into 4 equal quarters (weeks 1..4).
-   * Days beyond cycleLen remain in week 4 (red).
+   * Days beyond cycleLen remain in week 4 (orange).
    */
   static int computeWeek(int dayOfCycle, int cycleLengthDays) {
     int safeLen = Math.max(MIN_CYCLE_LENGTH, Math.min(MAX_CYCLE_LENGTH, cycleLengthDays));
@@ -190,10 +190,10 @@ public class CycleTrackerService {
 
   static String colorForWeek(int week) {
     return switch (week) {
-      case 1 -> "orange";
+      case 1 -> "red";
       case 2 -> "green";
       case 3 -> "blue";
-      case 4 -> "red";
+      case 4 -> "orange";
       default -> "none";
     };
   }
